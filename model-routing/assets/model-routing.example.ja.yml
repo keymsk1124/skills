@@ -135,7 +135,7 @@ agents:
   antigravity:
     kind: cli
     native_tool: agy
-    command: 'agy -p --model {slug} --effort {effort} "$(cat "{prompt_file}")"'
+    command: 'agy --model {slug} --effort {effort} -p="$(cat "{prompt_file}")"'
     notes: "Antigravity（agy -p）経由の Google AI Pro。"
 
   pi:

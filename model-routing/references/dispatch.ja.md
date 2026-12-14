@@ -59,7 +59,11 @@ pi -p --model anthropic/claude-opus-5-5 --thinking high < brief.md
 
 ## Antigravity (Google AI Pro)
 
-`agy -p` にベースモデルの ID を `--model` で、Effort を `--effort` で渡す。権限の確認が必要な場合は実行環境の承認手順に従う。
+```sh
+agy --model gemini-4-neon --effort high -p="$(cat brief.md)"
+```
+
+ベースモデルの ID を `--model`、Effort を `--effort` で渡し、プロンプトは `-p="<プロンプト>"` の形で渡す。`agy -p` は直後の引数をプロンプトとして読むので、プロンプトは必ず `=` で `-p` に付ける。権限の確認が必要な場合は実行環境の承認手順に従う。
 
 ## T3 Code
 

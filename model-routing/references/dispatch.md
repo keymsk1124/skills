@@ -59,7 +59,11 @@ pi -p --model anthropic/claude-opus-5-5 --thinking high < brief.md
 
 ## Antigravity (Google AI Pro)
 
-Pass the base model id to `agy -p` with `--model` and the effort with `--effort`. Follow the harness's approval process for tool permissions.
+```sh
+agy --model gemini-4-neon --effort high -p="$(cat brief.md)"
+```
+
+Pass the base model id with `--model`, the effort with `--effort`, and the prompt as `-p="<prompt>"`. `agy -p` takes the next argument as its prompt, so always join the prompt to `-p` with `=`. Follow the harness's approval process for tool permissions.
 
 ## T3 Code
 

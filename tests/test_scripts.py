@@ -347,7 +347,7 @@ with patch('urllib.request.urlopen', reply), patch('sys.stdin', io.StringIO('pri
         log = self.state.parent / 'shadow.jsonl'
         log.write_text(json.dumps({'kind': 'suggest', 'id': 'a', 'decision': {'status': 'unavailable'}}) + '\n')
         report = json.loads(self.invoke(sys.executable, script, 'evaluate', '--shadow', log).stdout)
-        self.assertEqual((report['records'], report['unavailable']), (1, 0))
+        self.assertEqual((report['records'], report['unavailable'], report['unrecorded']), (1, 1, 1))
         for args in (['evaluate'], ['evaluate', '--shadow', log, '--limit', '5'], ['evaluate', '--shadow', '--no-other'],
                      ['evaluate', '--shadow', self.state.parent / 'missing.jsonl']):
             with self.subTest(args=args):

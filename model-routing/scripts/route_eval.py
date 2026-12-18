@@ -164,29 +164,36 @@ def shadow_entries(path):
                 yield entry
 
 
+def decided_role(entry):
+    """Return Decision's recorded role and confidence, or None when it gave no usable role."""
+    try:
+        answer = entry["decision"]["answers"]["role"]
+        choice, confidence = answer["choice"], answer["confidence"]
+        if isinstance(choice, str) and 0 <= confidence <= 1:
+            return choice, confidence
+    except (KeyError, TypeError):
+        pass
+    return None
+
+
 def evaluate_shadow(path):
     """Compare Decision's recorded role with the role the agent chose. Never call the service."""
     suggested, chosen = {}, {}
     for entry in shadow_entries(path):
         if entry["kind"] == "suggest":
             suggested[entry["id"]] = entry
-        elif isinstance(entry.get("role"), str) and entry["role"] != "other":
-            chosen[entry["id"]] = entry["role"]  # The last choice for an id wins.
+        else:
+            chosen[entry["id"]] = entry.get("role")  # The last line for an id wins, usable or not.
     predictions = []
     unavailable = unrecorded = 0
     for rid, entry in suggested.items():
-        if rid not in chosen:
-            unrecorded += 1
-            continue
-        try:
-            answer = entry["decision"]["answers"]["role"]
-            choice, confidence = answer["choice"], answer["confidence"]
-            if not isinstance(choice, str) or not 0 <= confidence <= 1:
-                raise ValueError
-        except (KeyError, TypeError, ValueError):
-            unavailable += 1
-            continue
-        predictions.append((chosen[rid], choice, confidence))
+        role = chosen.get(rid)
+        decided = decided_role(entry)
+        usable = isinstance(role, str) and role != "other"
+        unavailable += decided is None
+        unrecorded += not usable
+        if decided and usable:
+            predictions.append((role, *decided))
     return {"records": len(suggested), "unavailable": unavailable, "unrecorded": unrecorded,
             "orphans": len(chosen.keys() - suggested.keys()), **summarize(predictions)}
 

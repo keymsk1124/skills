@@ -141,7 +141,8 @@ class Shadow(ShadowCase):
         self.assertEqual({k: chosen[k] for k in ('kind', 'id', 'role')},
                          {'kind': 'chosen', 'id': rid, 'role': 'build'})
         self.assertIn('time', chosen)
-        for args in [(rid, 'other'), (rid, 'missing'), ('../x', 'build'), ('', 'build'), (rid.upper(), 'build')]:
+        for args in [(rid, 'other'), (rid, 'missing'), ('../x', 'build'), ('', 'build'), (rid.upper(), 'build'),
+                     ('0' * 32, 'build'), (suggested['id'][:-1] + ('0' if rid[-1] != '0' else '1'), 'build')]:
             with self.subTest(args=args):
                 self.assertEqual(assist.record(shadow_config(), *args),
                                  {'recorded': False, 'reason': 'invalid_request'})
@@ -171,6 +172,11 @@ class Shadow(ShadowCase):
         self.assertEqual(assist.suggest(shadow_config(), 'task'),
                          {'decided_by': 'agent', 'reason': 'shadow_log_error', 'assist': 'shadow'})
         self.assertEqual(assist.record(shadow_config(), '0' * 32, 'review'),
+                         {'recorded': False, 'reason': 'log_error'})
+        self.log.parent.unlink()
+        rid = assist.suggest(shadow_config(), 'task')['record']
+        os.chmod(self.log, 0o400)
+        self.assertEqual(assist.record(shadow_config(), rid, 'review'),
                          {'recorded': False, 'reason': 'log_error'})
 
     @patch.object(assist, 'ask')
@@ -203,6 +209,26 @@ class Shadow(ShadowCase):
         self.assertEqual(assist.suggest(shadow_config(), 'error', 'test')['reason'], 'disabled')
         ask.assert_not_called()
 
+    @patch.object(assist, 'ask')
+    def test_record_writes_only_in_shadow_mode(self, ask):
+        ask.return_value = answers()
+        rid = assist.suggest(shadow_config(), 'task')['record']
+        before = self.log.read_text()
+        for mode, enabled in [('off', False), ('on', True), (None, True), (None, False)]:
+            cfg = config()
+            cfg['assist'].update(enabled=enabled)
+            if mode:
+                cfg['assist']['mode'] = mode
+            with self.subTest(mode=mode, enabled=enabled):
+                self.assertEqual(assist.record(cfg, rid, 'review'), {'recorded': False, 'reason': 'disabled'})
+        self.assertEqual(self.log.read_text(), before)
+        self.assertEqual(assist.record(shadow_config(), rid, 'review'), {'recorded': True})
+
+    def test_record_without_a_log_is_rejected_and_creates_nothing(self):
+        self.assertEqual(assist.record(shadow_config(), '0' * 32, 'review'),
+                         {'recorded': False, 'reason': 'invalid_request'})
+        self.assertFalse(self.log.exists())
+
 
 class ShadowEvaluation(ShadowCase):
     def write(self, *entries):
@@ -231,11 +257,14 @@ class ShadowEvaluation(ShadowCase):
                     self.suggested('down'), self.chosen('down', 'review'),
                     self.suggested('pending', 'review'),
                     self.suggested('invalid', 'review'), self.chosen('invalid', 'other'),
-                    self.chosen('orphan', 'review'), '{"kind": "chosen", "id"\n', '[1]\n', '\n']
+                    self.suggested('pending-down'),
+                    self.suggested('flipped', 'review'), self.chosen('flipped', 'review'), self.chosen('flipped', 'other'),
+                    self.chosen('orphan', 'review'), self.chosen('ghost', 5),
+                    '{"kind": "chosen", "id"\n', '[1]\n', '\n']
         self.write(*entries)
         report = route_eval.evaluate_shadow(self.log)
         self.assertEqual({k: report[k] for k in ('records', 'count', 'unavailable', 'unrecorded', 'orphans')},
-                         {'records': 26, 'count': 23, 'unavailable': 1, 'unrecorded': 2, 'orphans': 1})
+                         {'records': 28, 'count': 23, 'unavailable': 2, 'unrecorded': 4, 'orphans': 2})
         self.assertEqual(report['agreement'], 21 / 23)
         self.assertEqual(report['confusion']['review'], {'review': 21, 'build': 1})
         self.assertEqual(report['confusion']['build'], {'other': 1})

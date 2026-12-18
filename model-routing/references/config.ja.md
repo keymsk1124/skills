@@ -252,7 +252,7 @@ assist:
 
 `shadow` では、`assist.py route` が `on` と同じ問いを送り（呼び出し記録の `purpose` は `route-shadow`）、`{"decided_by": "agent", "reason": "shadow", "assist": "shadow", "record": "<id>"}` を出力する。出力に `role`、`effort_delta`、`delegate` は入らない。エージェントはいつもどおり役割を決め、設定済みの役割 ID（`other` 以外）を付けて `assist.py record <id> <role>` を実行する。`record` は `{"recorded": true}` を出力する。
 
-どちらのコマンドも経路選択を止めない。Decision が使えない場合、時間切れの場合、想定外の形で答えた場合は、その理由を記録に残す。記録を書けない場合、`route` は `record` なしで `"reason": "shadow_log_error"` を出力し、`record` は `{"recorded": false, "reason": "log_error"}` を出力する。`route` が発行していない `<id>` や、設定にない役割は `{"recorded": false, "reason": "invalid_request"}` を返す。
+どちらのコマンドも経路選択を止めない。Decision が使えない場合、時間切れの場合、想定外の形で答えた場合は、その理由を記録に残す。記録を書けない場合、`route` は `record` なしで `"reason": "shadow_log_error"` を出力し、`record` は `{"recorded": false, "reason": "log_error"}` を出力する。`record` は `shadow` のときだけ書き、それ以外では `{"recorded": false, "reason": "disabled"}` を出力する。追記を守るロックの中で記録を読み、同じ `<id>` の `suggest` 行があることを確かめる。`route` が発行していない `<id>` や、設定にない役割は `{"recorded": false, "reason": "invalid_request"}` を返す。
 
 記録は `~/.agents/model-routing/shadow.jsonl`（`MODEL_ROUTING_SHADOW` で上書き）に置く。decision-check の状態と同じ `~/.agents` の下で、どのリポジトリの外でもある。スクリプトはディレクトリを 0700、ファイルを 0600 の権限で作る。作業の説明は個人の内容なので、入力を残さない decision-check の `calls.jsonl` とは別のファイルにする。不要になったら削除する。
 
@@ -301,7 +301,7 @@ python3 scripts/route_eval.py evaluate --shadow path/to/shadow.jsonl
 
 `evaluate --shadow` は、各 `suggest` 行を対応する `chosen` 行と結び、Decision の役割とエージェントが選んだ役割を比べる。サービスは呼ばない。パスを省くと既定の記録を読む。記録に実際の問いへの答え（`other` を含む）が残っているので、`--limit` と `--no-other` は受け付けない。
 
-評価結果には、標本の評価と同じ集計（全体の一致率、混同表（行が選んだ役割、列が Decision の役割）、しきい値ごとの採用数と一致率、しきい値の候補）を出す。加えて `records`（記録の件数）、`unavailable`（Decision が使える役割を返さなかった件数）、`unrecorded`（選んだ役割がない、または `other` の件数）、`orphans`（`suggest` 行のない `chosen` 行の件数）を出す。空行、途中で切れた行、形式の違う行は読み飛ばす。結果は件数だけで、作業の説明は含めない。
+評価結果には、標本の評価と同じ集計（全体の一致率、混同表（行が選んだ役割、列が Decision の役割）、しきい値ごとの採用数と一致率、しきい値の候補）を出す。加えて `records`（記録の件数）、`unavailable`（`chosen` の有無にかかわらず、Decision が使える役割を返さなかった件数）、`unrecorded`（最後の `chosen` 行がない、`other`、または役割でない件数）、`orphans`（`chosen` 行があって `suggest` 行がない `id` の数）を出す。1件の記録が `unavailable` と `unrecorded` の両方に数えられることがある。比べた件数（`count`）は、どちらにも入らない記録の数である。空行、途中で切れた行、形式の違う行は読み飛ばす。結果は件数だけで、作業の説明は含めない。
 
 ## 検証ルール
 

@@ -107,11 +107,42 @@ def shadow_path():
     return Path(os.environ.get("MODEL_ROUTING_SHADOW", default)).expanduser()
 
 
-def append_shadow(entry):
-    """Append one line under an exclusive lock. Start a new line after a torn last line."""
+class UnknownRecord(Exception):
+    """Signal a `chosen` line whose id has no `suggest` line in the log."""
+
+
+def has_suggestion(fd, record_id):
+    """Scan the whole log through `fd` for a `suggest` line with this id."""
+    chunks, offset = [], 0
+    while chunk := os.pread(fd, 1 << 20, offset):
+        chunks.append(chunk)
+        offset += len(chunk)
+    for line in b"".join(chunks).splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("kind") == "suggest" and entry.get("id") == record_id:
+            return True
+    return False
+
+
+def append_shadow(entry, *, after=None):
+    """Append one line under an exclusive lock. Start a new line after a torn last line.
+
+    With `after`, write only when the log already holds a `suggest` line with that id.
+    """
     path = shadow_path()
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+    flags = os.O_RDWR | os.O_APPEND
+    if after is None:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        flags |= os.O_CREAT
+    try:
+        fd = os.open(path, flags, 0o600)
+    except FileNotFoundError:
+        if after is None:
+            raise
+        raise UnknownRecord from None
     with os.fdopen(fd, "ab") as stream:
         for _ in range(SHADOW_LOCK_TRIES):
             try:
@@ -121,6 +152,8 @@ def append_shadow(entry):
                 time.sleep(0.01)
         else:
             raise OSError("shadow log is locked")
+        if after is not None and not has_suggestion(fd, after):
+            raise UnknownRecord
         os.fchmod(fd, 0o600)
         size = os.fstat(fd).st_size
         torn = size > 0 and os.pread(fd, 1, size - 1) != b"\n"
@@ -161,11 +194,15 @@ def shadow(config, text):
 
 
 def record(config, record_id, role):
-    """Add the role the agent chose to the entry that `route` created."""
+    """Add the role the agent chose to the entry that `route` created. Write only in shadow mode."""
+    if assist_mode(config) != "shadow":
+        return {"recorded": False, "reason": "disabled"}
     if not RECORD_ID.fullmatch(record_id) or role not in config["roles"]:
         return {"recorded": False, "reason": "invalid_request"}
     try:
-        append_shadow({"kind": "chosen", "id": record_id, "time": stamp(), "role": role})
+        append_shadow({"kind": "chosen", "id": record_id, "time": stamp(), "role": role}, after=record_id)
+    except UnknownRecord:
+        return {"recorded": False, "reason": "invalid_request"}
     except (OSError, ValueError):
         return {"recorded": False, "reason": "log_error"}
     return {"recorded": True}

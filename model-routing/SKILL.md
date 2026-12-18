@@ -14,7 +14,13 @@ Read `~/.agents/model-routing.yml` (`MODEL_ROUTING_CONFIG` overrides it). Run **
 
 ## 2. Choose the route
 
-Split independent deliverables by type of work. For each, take the first `roles` entry whose `when` matches the dominant work, or `defaults.role` if none match.
+Split independent deliverables by type of work. Give the user's explicit role, target or model priority over any Decision suggestion. Apply the steps below to the choices the user leaves open.
+
+Check `assist.enabled` for each deliverable. When enabled, pipe a short task description to `python3 ~/.agents/skills/model-routing/scripts/assist.py route` before choosing a role. Use only text approved for the [decision-check](../decision-check/SKILL.md) service. Remove secrets and unrelated details.
+
+- With `decided_by=decision`, use `role` and apply `effort_delta` once within the policy limits. `delegate` indicates whether any delegation condition matches. Resolve each `null` field yourself. The user's directions and the project's workflow rules govern delegation.
+- With assistance disabled, unsuitable input, an unavailable tool or `decided_by=agent`, take the first `roles` entry whose `when` matches the dominant work, or `defaults.role` if none match. Evaluate effort and delegation yourself.
+- Append `decided_by=decision p=<p>` or `decided_by=agent` to the `route:` line to identify who chose the role. See `references/config.md` for the confidence rules and evaluation.
 
 Read `~/.agents/model-routing.state.json` (`MODEL_ROUTING_STATE` overrides it). For a role with author independence, identify the models that produced the work under review or judgment. Apply the policy's independence, selection and preflight rules to `use`, then adjust effort for each selected target. Check availability again immediately before dispatch.
 
@@ -22,7 +28,7 @@ Read `~/.agents/model-routing.state.json` (`MODEL_ROUTING_STATE` overrides it). 
 
 Announce each dispatch with the policy's `route:` line. Give the worker a self-contained brief covering goal, scope, constraints, verification and expected output. For `read_only: true`, use a worker with read-only tools. Verify the result against the brief.
 
-Classify failures using the account's `signals` first, then the dispatch reference. Apply the policy's retry, state and fallback rules before another attempt. Announce each switch and its reason.
+Classify errors locally using the account's `signals` first and the limit signals table in `references/dispatch.md` second. When both checks miss and assistance is enabled, pipe the sanitized error text to `python3 ~/.agents/skills/model-routing/scripts/assist.py failure <account>`. Use a confident `failure` of `quota`, `rate` or `auth`. For `other` or any local decision, use the dispatch reference. Apply the policy's retry, state and fallback rules before another attempt. Announce each switch and its reason.
 
 ## 4. Report
 

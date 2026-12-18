@@ -310,3 +310,10 @@ allocation:
       delta: -2
     - when: "The work is routine and judgment-light."
       delta: -1
+
+assist:
+  enabled: false
+  threshold: 0.90
+  delegate_when:
+    - "独立したレビューが有効な作業。"
+    - "互いに独立した作業を並行して進められる。"

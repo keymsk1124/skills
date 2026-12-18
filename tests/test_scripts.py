@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,12 @@ SCAN_DELTA = ROOT / 'fresh-doc-audit/scripts/scan_delta.sh'
 
 
 ROUTING = ROOT / 'model-routing'
+
+sys.path.insert(0, str(ROUTING / 'scripts'))
+sys.path.insert(0, str(ROOT / 'decision-check/scripts'))
+import assist
+import decision_check
+import route_eval
 
 
 class ModelRouting(unittest.TestCase):
@@ -60,6 +67,80 @@ class ModelRouting(unittest.TestCase):
     def validate(self, *paths, code=0):
         return self.invoke('ruby', ROUTING / 'scripts/validate.rb', *paths, code=code)
 
+    def test_nan_threshold_is_a_validation_error(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.config.write_text(example.replace('threshold: 0.90', 'threshold: .nan'))
+        result = self.validate(code=1)
+        self.assertIn('assist.threshold', result.stdout)
+        self.assertEqual(result.stderr, '')
+
+    def test_safe_yaml_supports_legacy_dates_timestamps_and_symbols(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.config.write_text(example + '\nmetadata:\n  - 2020-01-01\n  - 2020-01-01T00:00:00Z\n  - :test\n')
+        self.validate()
+
+    def test_full_minute_returns_to_agent_without_waiting(self):
+        cfg = {'assist': {'enabled': True, 'delegate_when': ['Review'], 'threshold': 0.9},
+               'roles': {'review': 'Review'}, 'effort_adjust': []}
+        with patch.dict(os.environ, HOME=self.env['HOME'], GEMINI_API_KEY='test-only',
+                        DECISION_CHECK_STATE=str(self.state), DECISION_CHECK_MAX_WAIT='120',
+                        DECISION_CHECK_LOG=str(self.config.with_suffix('.jsonl'))), \
+                patch.object(decision_check.time, 'sleep', side_effect=AssertionError('unexpected wait')), \
+                patch.object(decision_check.request, 'urlopen') as http:
+            decision_check.reserve(self.state, 45000)
+            self.assertEqual(assist.suggest(cfg, 'task'), {'decided_by': 'agent', 'reason': 'busy'})
+            http.assert_not_called()
+
+    @patch.object(assist, 'ask')
+    def test_dispatch_table_precedes_service(self, ask):
+        cfg = {'assist': {'enabled': True, 'threshold': 0.9}, 'signals': {'account': []}}
+        for message in ('Credits exhausted', 'Too many requests', 'HTTP 403', 'model not found',
+                        'Connection reset', 'failing tests'):
+            self.assertEqual(assist.suggest(cfg, message, 'account')['decided_by'], 'agent')
+        ask.assert_not_called()
+
+    def test_extraction_keeps_agent_and_legacy_routes_from_any_date(self):
+        self.config.write_text((ROUTING / 'assets/model-routing.example.yml').read_text())
+        projects = self.state.parent / 'projects'
+        projects.mkdir()
+        text = ('route: role=review decided_by=decision p=0.92\n'
+                '- `route: role=implementation decided_by=agent`\nroute: role=research')
+        events = [{'type': 'user', 'message': {'content': 'request'}},
+                  {'type': 'assistant', 'message': {'content': text}, 'timestamp': '2021-01-01T00:00:00Z'}]
+        (projects / 'a.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in events))
+        script = ROUTING / 'scripts/route_eval.py'
+        result = self.invoke(sys.executable, script, 'extract', self.state, '--projects', projects)
+        self.assertEqual(json.loads(result.stdout)['roles'], {'implementation': 1, 'research': 1})
+        result = self.invoke(sys.executable, script, 'extract', self.state.with_suffix('.new'),
+                             '--projects', projects, '--since', '2020-01-01')
+        self.assertEqual(json.loads(result.stdout)['count'], 2)
+
+    def test_extraction_blocks_git_ancestors_and_symlinks_in_other_checkouts(self):
+        base = self.state.parent
+        for index, marker in enumerate(('.git', '.Git', '.git')):
+            tree = base / str(index)
+            tree.mkdir()
+            if index == 0:
+                (tree / marker).mkdir()
+            else:
+                (tree / marker).write_text('gitdir: elsewhere')
+            link = base / f'link-{index}'
+            link.symlink_to(tree)
+            for path in (tree, link):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    route_eval.extract(base, path / 'sub' / 'routes.jsonl', {}, None)
+            self.assertFalse((tree / 'sub').exists())
+
+    @patch.object(assist, 'ask')
+    def test_explicit_evaluation_works_while_live_assistance_is_off(self, ask):
+        self.state.write_text(json.dumps({'input': 'example', 'role': 'review'}))
+        cfg = {'assist': {'enabled': False, 'delegate_when': ['Review']},
+               'roles': {'review': 'Review'}, 'effort_adjust': []}
+        ask.return_value = {'answers': {'role': {'choice': 'review', 'confidence': 0.93}}}
+        self.assertEqual(assist.suggest(cfg, 'task')['reason'], 'disabled')
+        self.assertEqual(route_eval.evaluate(cfg, self.state, 1)['agreement'], 1)
+        ask.assert_called_once()
+
     def test_config_override_and_explicit_path_precedence(self):
         example = ROUTING / 'assets/model-routing.example.yml'
         self.config.write_text(example.read_text().replace('max_hops: 2', 'max_hops: 0'))
@@ -76,6 +157,73 @@ class ModelRouting(unittest.TestCase):
         self.assertIn('vendor: different_from_author', example)
         self.config.write_text(example.replace('different_from_author', 'different_from_parent'))
         self.assertIn('roles[', self.validate(code=1).stdout)
+
+    def test_optional_assist_config_and_projection(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text().split('\nassist:')[0]
+        self.config.write_text(example)
+        self.validate()
+        section = '\nassist:\n  enabled: true\n  threshold: 0.9\n  delegate_when: [Review]\n'
+        for old, new, field in [('true', '"yes"', 'enabled'), ('0.9', '-0.1', 'threshold'),
+                                ('0.9', '1.01', 'threshold'), ('0.9', 'true', 'threshold'),
+                                ('[Review]', '[""]', 'delegate_when'),
+                                ('[Review]', 'Review', 'delegate_when')]:
+            self.config.write_text(example + section.replace(old, new))
+            self.assertIn('assist.' + field, self.validate(code=1).stdout)
+        self.config.write_text(example + section)
+        projected = json.loads(self.validate('--assist-json').stdout)
+        self.assertEqual(projected['assist']['delegate_when'], ['Review'])
+        self.assertNotIn('agents', projected)
+        self.assertIn('429', projected['signals']['openai-sub'])
+        self.assertEqual(projected['effort_adjust'][0]['delta'], 1)
+
+    def test_decision_cli_split_required_from_stdin_or_file(self):
+        script = ROOT / 'decision-check/scripts/decision_check.py'
+        payload = json.dumps({'input': 'x' * 200000, 'purpose': 'check', 'questions': {
+            'test': {'type': 'noul', 'instructions': 'Check.'}}})
+        self.config.write_text(payload)
+        for args in ([], [self.config]):
+            result = subprocess.run([sys.executable, script, *args], input=payload if not args else '',
+                                    env=dict(self.env, GEMINI_API_KEY='private-key',
+                                             DECISION_CHECK_LOG=str(self.config.with_suffix('.jsonl'))),
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, '')
+            self.assertEqual(json.loads(result.stdout), {'status': 'unavailable', 'reason': 'split_required'})
+
+    def test_assist_question_limit_includes_role_without_effort_rules(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text().split('\nallocation:')[0]
+        self.config.write_text(example + '\nassist:\n  enabled: true\n  threshold: 0.9\n  delegate_when:\n'
+                               + '    - Review\n' * 1000)
+        self.assertIn('999', self.validate(code=1).stdout)
+
+    def test_installed_skills_share_the_client_and_ignore_unexpected_response_text(self):
+        self.invoke(ROOT / 'install.sh')
+        home = Path(self.env['HOME'])
+        for directory in ('.agents', '.claude'):
+            link = home / directory / 'skills/decision-check'
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), ROOT / 'decision-check')
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.config.write_text(example.replace('enabled: false', 'enabled: true'))
+        self.env.update(GEMINI_API_KEY='private-key', DECISION_CHECK_LOG=str(home / 'calls.jsonl'),
+                        DECISION_CHECK_STATE=str(self.state))
+        program = """
+import io, json, runpy, sys
+from unittest.mock import patch
+def reply(req, timeout):
+    answers = {}
+    for name, question in json.loads(req.data)['questions'].items():
+        kind = question['type']
+        answers[name] = {'type': kind, kind: 'review' if kind == 'choice' else 0,
+                         'confidence': 1, 'echo': 'private-input'}
+    return io.BytesIO(json.dumps({'answers': answers, 'usage': {'total_input_tokens': 99}}).encode())
+sys.argv = [sys.argv[1], 'route']
+with patch('urllib.request.urlopen', reply), patch('sys.stdin', io.StringIO('private-input')):
+    runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        result = self.invoke(sys.executable, '-c', program, home / '.claude/skills/model-routing/scripts/assist.py')
+        self.assertEqual(json.loads(result.stdout)['role'], 'review')
+        self.assertNotIn('private-input', (home / 'calls.jsonl').read_text())
 
 
 def entry(cid, spec='model.qnt::inv_a', result='PASS', evidence=None, **extra):

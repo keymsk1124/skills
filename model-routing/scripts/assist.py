@@ -44,14 +44,18 @@ def ask(payload, *, max_wait=None):
     return decide(payload, max_wait=max_wait)
 
 
-def route_request(config, text, purpose="route"):
+def route_request(config, text, purpose="route", *, include_other=True):
     roles = config["roles"]
+    criteria = dict(roles)
+    instructions = "Choose the first role matching the dominant work in this order: " + ", ".join(roles) + "."
+    if include_other:
+        criteria["other"] = "The work falls outside the listed roles."
+        instructions += " Use other if none fits."
     questions = {
         "role": {
             "type": "choice",
-            "instructions": ("Choose the first role matching the dominant work in this order: "
-                             + ", ".join(roles) + ". Use other if none fits."),
-            "criteria": {**roles, "other": "The work falls outside the listed roles."},
+            "instructions": instructions,
+            "criteria": criteria,
         }
     }
     for index, rule in enumerate(config["effort_adjust"]):

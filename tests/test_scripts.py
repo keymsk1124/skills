@@ -94,19 +94,36 @@ class ModelRouting(unittest.TestCase):
     @patch.object(assist, 'ask')
     def test_dispatch_table_precedes_service(self, ask):
         cfg = {'assist': {'enabled': True, 'threshold': 0.9}, 'signals': {'account': []}}
-        for message in ('Credits exhausted', 'Too many requests', 'HTTP 403', 'model not found',
-                        'Connection reset', 'failing tests'):
-            self.assertEqual(assist.suggest(cfg, message, 'account')['decided_by'], 'agent')
+        table = (ROUTING / 'references/dispatch.md').read_text().split('## Limit signals\n')[1]
+        rows = [line.split('|')[2] for line in table.strip().split('\n\n')[0].splitlines()[2:]]
+        signals = {s.strip(' `').casefold() for row in rows for s in row.split(',')}
+        self.assertEqual(set(assist.DISPATCH_SIGNALS), {s for s in signals if not s.isdigit()})
+        codes = {str(n) for n in range(100, 600) if assist.DISPATCH_STATUS.fullmatch(str(n))}
+        self.assertEqual(codes, {s for s in signals if s.isdigit()})
+        for message in signals | {'HTTP 403'}:
+            self.assertEqual(assist.suggest(cfg, message.upper(), 'account')['reason'], 'dispatch')
         ask.assert_not_called()
+
+    @patch.object(decision_check, 'api_key')
+    def test_invalid_wait_has_a_specific_reason(self, key):
+        for value in ('', 'n/a', '-1', 'nan', 'inf'):
+            with self.subTest(value=value), patch.dict(os.environ, DECISION_CHECK_MAX_WAIT=value,
+                                                      DECISION_CHECK_LOG=str(self.state)):
+                self.assertEqual(decision_check.decide({}),
+                                 {'status': 'unavailable', 'reason': 'invalid_max_wait'})
+        key.assert_not_called()
 
     def test_extraction_keeps_agent_and_legacy_routes_from_any_date(self):
         self.config.write_text((ROUTING / 'assets/model-routing.example.yml').read_text())
         projects = self.state.parent / 'projects'
         projects.mkdir()
         text = ('route: role=review decided_by=decision p=0.92\n'
-                '- `route: role=implementation decided_by=agent`\nroute: role=research')
+                '- `route: role=implementation decided_by=agent`\n'
+                'Add a parser for the new format and check both formats in tests.')
+        research = 'route: role=research\nCompare the tradeoffs of three storage formats for this project.'
         events = [{'type': 'user', 'message': {'content': 'request'}},
-                  {'type': 'assistant', 'message': {'content': text}, 'timestamp': '2021-01-01T00:00:00Z'}]
+                  {'type': 'assistant', 'message': {'content': text}, 'timestamp': '2021-01-01T00:00:00Z'},
+                  {'type': 'assistant', 'message': {'content': research}, 'timestamp': '2021-01-02T00:00:00Z'}]
         (projects / 'a.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in events))
         script = ROUTING / 'scripts/route_eval.py'
         result = self.invoke(sys.executable, script, 'extract', self.state, '--projects', projects)
@@ -114,6 +131,65 @@ class ModelRouting(unittest.TestCase):
         result = self.invoke(sys.executable, script, 'extract', self.state.with_suffix('.new'),
                              '--projects', projects, '--since', '2020-01-01')
         self.assertEqual(json.loads(result.stdout)['count'], 2)
+
+    def examples(self, events):
+        self.state.write_text(''.join(json.dumps({'type': t, 'message': {'content': c}}) + '\n'
+                                      for t, c in events))
+        return list(route_eval.pairs(self.state, ['review', 'build'], None))
+
+    def test_extraction_uses_assistant_descriptions_and_skips_short_or_internal_text(self):
+        task = 'Check the parser for off-by-one errors in the new input format.'
+        events = [
+            ('user', 'Private request ' * 10),
+            ('assistant', 'route: role=review target=direct\n' + 'a' * 39),
+            ('assistant', '[T3 Code: ' + 'private' * 20 + ']\nroute: role=review'),
+            ('assistant', 'route: role=review\nDelegated task node:' + 'private' * 20),
+            ('assistant', [{'type': 'thinking', 'thinking': 'private' * 20},
+                           {'type': 'text', 'text': 'route: role=review target=direct\n' + task},
+                           {'type': 'text', 'text': 'Second. Third. Fourth.'}]),
+            ('assistant', 'route: role=review\n' + 'a' * 40),
+        ]
+        self.assertEqual(self.examples(events),
+                         [{'role': 'review', 'input': task + ' Second. Third.'},
+                          {'role': 'review', 'input': 'a' * 40}])
+
+    def test_delegation_briefs_match_in_order_including_split_content_blocks(self):
+        task = 'Inspect the parser and write tests that cover the empty input case.'
+        for tool, field, title in [('mcp__t3-code__delegate_task', 'task', 'title'),
+                                   ('mcp__t3-code__t3_thread_launch', 'message', 'title'),
+                                   ('Agent', 'prompt', 'description')]:
+            route = {'type': 'text', 'text': 'route: role=review decided_by=decision\nroute: role=build'}
+            call = {'type': 'tool_use', 'name': tool,
+                    'input': {title: 'Parser', field: '[T3 Code: metadata]\n' + task}}
+            other = {'type': 'tool_use', 'name': tool, 'input': {field: 'private' * 20}}
+            for blocks in ([[route, other, call]], [[route], [other], [call]], [[other], [call], [route]]):
+                with self.subTest(tool=tool, blocks=blocks):
+                    self.assertEqual(self.examples(('assistant', group) for group in blocks),
+                                     [{'role': 'build', 'input': 'Parser ' + task}])
+
+    def test_delegations_stay_with_their_task(self):
+        task = 'Read the diff and look for regressions in date parsing.'
+        call = [{'type': 'tool_use', 'name': 'Agent', 'input': {'prompt': 'private' * 10}}]
+        events = [('assistant', 'route: role=review'), ('user', 'different request'),
+                  ('assistant', call), ('assistant', 'route: role=review target=direct\n' + task)]
+        self.assertEqual(self.examples(events), [{'role': 'review', 'input': task}])
+
+    def test_delegations_cross_tool_results_and_fall_back_to_text_when_ambiguous(self):
+        task = 'Review the changes to the parser for off-by-one errors.'
+        body = 'Check the new parser for errors in line numbering.'
+        call = {'type': 'tool_use', 'name': 'Agent', 'input': {'prompt': task}}
+        result = {'type': 'tool_result', 'content': 'private' * 10}
+        route = 'route: role=review target=director\n' + body
+        events = [('assistant', [call]), ('user', [result]), ('assistant', route)]
+        self.assertEqual(self.examples(events), [{'role': 'review', 'input': task}])
+        self.assertEqual(self.examples([('assistant', [call])] + events), [{'role': 'review', 'input': body}])
+
+    def test_extraction_strips_notification_headers_in_lists_and_quoted_routes(self):
+        task = 'Review the changes to the parser for off-by-one errors.'
+        body = ('- Delegated task node:' + 'private' * 10 + '\n'
+                '> [T3 Code: confidential]\n> route: role=review\n'
+                'route: role=build target=direct\n' + task)
+        self.assertEqual(self.examples([('assistant', body)]), [{'role': 'build', 'input': task}])
 
     def test_extraction_blocks_git_ancestors_and_symlinks_in_other_checkouts(self):
         base = self.state.parent
@@ -140,6 +216,30 @@ class ModelRouting(unittest.TestCase):
         self.assertEqual(assist.suggest(cfg, 'task')['reason'], 'disabled')
         self.assertEqual(route_eval.evaluate(cfg, self.state, 1)['agreement'], 1)
         ask.assert_called_once()
+
+    @patch.object(assist, 'ask')
+    def test_evaluation_excludes_other_from_both_instructions_and_choices(self, ask):
+        self.state.write_text(json.dumps({'input': 'example', 'role': 'review'}))
+        cfg = {'assist': {'enabled': False}, 'roles': {'review': 'Review', 'build': 'Code'},
+               'effort_adjust': []}
+        ask.return_value = {'answers': {'role': {'choice': 'review', 'confidence': 0.93}}}
+        self.assertEqual(route_eval.evaluate(cfg, self.state, 1, include_other=False)['agreement'], 1)
+        question = ask.call_args.args[0]['questions']['role']
+        self.assertEqual(question['criteria'], cfg['roles'])
+        self.assertNotIn('other', question['instructions'])
+        self.assertIn('other', assist.route_request(cfg, 'example')['questions']['role']['criteria'])
+
+    @patch.object(assist, 'ask')
+    def test_evaluation_rejects_reserved_roles_and_invalid_choice_counts_before_sending(self, ask):
+        for roles, label, include in [(['review', 'other'], 'review', True),
+                                      (['review', 'other'], 'review', False),
+                                      (['review', 'build'], 'other', True),
+                                      (['review'], 'review', False)]:
+            self.state.write_text(json.dumps({'input': 'example', 'role': label}))
+            cfg = {'assist': {'enabled': False}, 'roles': dict.fromkeys(roles, 'Task'), 'effort_adjust': []}
+            with self.subTest(roles=roles, label=label, include=include), self.assertRaises(ValueError):
+                route_eval.evaluate(cfg, self.state, 1, include_other=include)
+        ask.assert_not_called()
 
     def test_config_override_and_explicit_path_precedence(self):
         example = ROUTING / 'assets/model-routing.example.yml'
@@ -195,6 +295,16 @@ class ModelRouting(unittest.TestCase):
         self.config.write_text(example + '\nassist:\n  enabled: true\n  threshold: 0.9\n  delegate_when:\n'
                                + '    - Review\n' * 1000)
         self.assertIn('999', self.validate(code=1).stdout)
+
+    def test_disabled_assist_still_validates_role_ids_and_question_limits(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        extra = ('  - id: role-{}\n    when: Task\n    use: astra-high\n    policy: standard\n')
+        self.config.write_text(example.replace('  - id: review\n', '  - id: other\n')
+                               .replace('roles:\n', 'roles:\n' + ''.join(extra.format(i) for i in range(255)))
+                               + '    - Review\n' * 1000)
+        errors = self.validate(code=1).stdout
+        for expected in ('reserves the role id other', '254 roles', '999 effort'):
+            self.assertIn(expected, errors)
 
     def test_installed_skills_share_the_client_and_ignore_unexpected_response_text(self):
         self.invoke(ROOT / 'install.sh')

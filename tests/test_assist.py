@@ -97,7 +97,7 @@ class Evaluation(unittest.TestCase):
         self.directory = Path(temp.name)
         self.dataset = self.directory / 'private/routes.jsonl'
 
-    def test_extract_pairs_only_real_requests_and_configured_roles(self):
+    def test_extract_pairs_only_assistant_text_and_configured_roles(self):
         def event(kind, content, timestamp='2026-12-14T12:00:00', **kwargs):
             return json.dumps({'type': kind, 'timestamp': timestamp,
                                'message': {'content': content}, **kwargs})
@@ -107,23 +107,24 @@ class Evaluation(unittest.TestCase):
         (history / 'history.jsonl').write_text('\n'.join([
             event('assistant', 'route: role=build'),
             event('user', 'private request'),
-            event('assistant', 'route: role=build', '2026-12-13T12:00:00'),
+            event('assistant', 'route: role=build\n' + 'old task ' * 10, '2026-12-13T12:00:00'),
             event('user', [{'type': 'tool_result', 'content': 'private tool result'}]),
             event('user', '<task-notification>tool finished</task-notification>'),
             event('user', 'metadata', isMeta=True),
             event('assistant', [{'type': 'thinking', 'thinking': 'route: role=review'},
-                                {'type': 'text', 'text': 'route: role=build target=local\nroute: role=unknown'}]),
+                                {'type': 'text', 'text': 'Add a status field and test the new response format.\n'
+                                 'route: role=build target=local\nroute: role=unknown'}]),
             'broken line',
             event('user', [{'type': 'text', 'text': 'brief' * 400}]),
-            event('assistant', 'some prose about route: role=build\n- `route: role=review target=direct`'),
+            event('assistant', 'Review ' + 'x' * 1000 + '\n- `route: role=review target=direct`'),
         ]))
         args = (self.directory / 'projects', self.dataset, config()['roles'], date(2026, 12, 14))
         summary = route_eval.extract(*args)
         self.assertEqual(summary, {'count': 2, 'roles': {'build': 1, 'review': 1}})
         self.assertEqual(self.dataset.stat().st_mode & 0o777, 0o600)
         self.assertEqual([json.loads(line) for line in self.dataset.read_text().splitlines()],
-                         [{'role': 'build', 'input': 'private request'},
-                          {'role': 'review', 'input': 'brief' * 240}])
+                         [{'role': 'build', 'input': 'Add a status field and test the new response format.'},
+                          {'role': 'review', 'input': 'Review ' + 'x' * 593}])
         with self.assertRaises(FileExistsError):
             route_eval.extract(*args)
         with self.assertRaises(ValueError):

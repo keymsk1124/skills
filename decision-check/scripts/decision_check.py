@@ -32,7 +32,10 @@ class Unavailable(Exception):
 
 
 def wait_budget(max_wait):
-    seconds = float(os.environ.get("DECISION_CHECK_MAX_WAIT", DEFAULT_MAX_WAIT))
+    try:
+        seconds = float(os.environ.get("DECISION_CHECK_MAX_WAIT", DEFAULT_MAX_WAIT))
+    except ValueError:
+        raise Unavailable("invalid_max_wait") from None
     if not math.isfinite(seconds) or seconds < 0:
         raise Unavailable("invalid_max_wait")
     return seconds if max_wait is None else min(seconds, max_wait)

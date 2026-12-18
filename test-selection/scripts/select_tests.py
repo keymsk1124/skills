@@ -99,7 +99,8 @@ def header_path(rest):
     else:
         size = len(rest) - 5
         half = size // 2
-        if size % 2 == 0 and half > 0 and rest.startswith("a/") and rest[2:2 + half] == rest[-half:]:
+        if (size % 2 == 0 and half > 0 and rest.startswith("a/")
+                and rest[2 + half:2 + half + 3] == " b/" and rest[2:2 + half] == rest[-half:]):
             return rest[-half:]
         match = HEADER_PATHS.match(rest)
         return match.group(2) if match else None

@@ -439,6 +439,16 @@ rename to new/Name.swift
         self.assertEqual(files[3]['status'], 'renamed')
         self.assertEqual(files[5]['status'], 'renamed')
 
+    def test_an_asymmetric_rename_is_not_mistaken_for_a_same_path_header(self):
+        patch = '\n'.join([
+            'diff --git a/old.swift b/xold.swift ',
+            'rename from old.swift', 'rename to xold.swift ',
+            'diff --git a/old.swift b/xxold.swift b',
+            'rename from old.swift', 'rename to xxold.swift b',
+            ''])
+        paths = [f['path'] for f in select_tests.summarize_diff(patch)['files']]
+        self.assertEqual(paths, ['xold.swift ', 'xxold.swift b'])
+
     def test_a_summarized_unicode_path_selects_its_test_file(self):
         patch = 'diff --git "a/UITests/\\346\\227\\245.swift" "b/UITests/\\346\\227\\245.swift"\n@@ -1 +1 @@\n+x\n'
         loose = [{'id': 'UI/日/testA', 'file': 'UITests/日.swift'}, {'id': 'UI/Other/testB', 'file': 'UITests/B.swift'}]

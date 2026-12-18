@@ -1,7 +1,7 @@
 ---
 name: review-policy
 license: MIT
-description: Before integrating changes, decide whether an independent review is needed, its depth (D/L/M/H), and round cap, request review with a lightweight brief, and evaluate returned findings and re-review eligibility. Triggers before requesting an independent review, when deciding whether to re-review after addressing findings, or when organizing blocking criteria and non_goals. Do not use for code editing, ordinary implementation, or standalone copyediting.
+description: Before integrating changes, decide whether an independent review is needed, its depth (D/L/M/H), and round cap, request review with a lightweight brief, pre-check whether prior blocking findings are fixed before a re-review, and evaluate returned findings and re-review eligibility. Triggers before requesting an independent review, when deciding whether to re-review after addressing findings, or when organizing blocking criteria and non_goals. Do not use for code editing, ordinary implementation, or standalone copyediting.
 ---
 
 # Independent Review Policy (Depth, Round Cap, and Re-Check Scope)
@@ -55,13 +55,35 @@ For depth D, pass the list of target files to the independent reviewer (and for 
 - Runtime evidence (on behavior / UI changes): <scenario execution results, command output, visual checks, etc.>
 - Applicable rules: <actual repo path to `references/finding-evaluation.md` (or inline text if an isolated context cannot read it)>
 - (Round 2+) Response to prior blocking findings:
-  - <finding summary>: <Fixed (fix commit / evidence) | Deferred / Disputed (evidence / relevant contract)>
+  - <finding summary>: <Fixed (fix commit / evidence) | Deferred / Disputed (evidence / relevant contract)>[; Decision pre-check: <resolved | partial | unresolved> (<confidence>)]
 ```
+
+## Pre-Check Before a Re-Review
+
+Before requesting round 2 or later, the coordinator asks Decision whether the fix diff resolves each prior blocking finding reported as fixed. Findings recorded as deferred or disputed, and findings settled by a decision or an explanation rather than a change in the diff, stay in the brief's response list and are not sent: the diff has nothing to confirm for them. [Finding Evaluation and Re-Check Scope](references/finding-evaluation.md) Section 6 defines the verdicts and how each role treats them.
+
+1. Write the findings to a JSON file outside the repository: a list of `{"id", "summary", "location", "fix"}`, where `location` (`path:line`, several allowed) and `fix` are optional but let the script narrow a large diff to the right hunks.
+2. Run the script from `scripts/` in this skill's directory (it calls the sibling `decision-check` skill, so keep both skills in the same parent directory):
+
+   ```bash
+   python3 <skill dir>/scripts/check_prior_findings.py --findings findings.json --repo <repository> --base <previously reviewed SHA> --head <candidate SHA>
+   ```
+
+   `--diff FILE` replaces `--base` and `--head` for a prepared diff. `--threshold` (default 0.9) sets the confidence a verdict needs, and `--max-wait` (default 30 seconds) limits each request's wait for quota.
+3. Read `findings[].verdict`. `resolved`, `partial` and `unresolved` are Decision's answers at or above the threshold. `undetermined` carries no verdict, and `reason` says why: `low_confidence`, `cannot_tell`, `diff_too_large`, `no_location`, `location_not_in_diff`, `omitted_file`, `empty_diff`, or a Decision code such as `missing_key` or `busy`.
+4. Return every id in `send_back` (confident `unresolved`) to the implementer before requesting the review, with the finding and the verdict. A candidate sent back is not submitted for review and uses no round. Run the pre-check again on the corrected candidate.
+5. Append each `resolved`, `partial` and `unresolved` verdict to the brief's response line for that finding. Leave `undetermined` findings without the suffix.
+6. Exit status 1 with `status: unavailable` means no finding has a verdict (missing key, quota or service failure, empty diff). Request the review as usual.
+
+The pre-check never replaces the reviewer's judgment. Request the re-review at the same depth and round cap even when every finding is `resolved`. Stall detection, escalation, and the depth-H human sign-off apply unchanged.
+
+The finding text and the diff go to Gemini Decision's free tier, which Google may use to improve its products. Run the pre-check only for repositories whose diffs are approved for that service. The script withholds files that look like secrets and omits binary and generated files, and it reports findings on those files as `omitted_file`. Skip the pre-check for a change that contains private material.
 
 ## Division of Roles
 
 - **Coordinator (Requester):**
   - Split oversized changes into reviewable units before submitting.
+  - Before round 2 or later, run the pre-check (Pre-Check Before a Re-Review) and return findings it marks `send_back`.
   - Lock in the target commit before requesting review, run the project's mechanical checks (tests, static analysis, linters, builds, contract checks, etc.), and attach execution evidence matching the submitted commit SHA (exit codes, raw logs, or CI references) plus runtime evidence for behavior/UI changes in the brief.
   - For the independent reviewer, use a **different model family** from the implementer whenever possible.
   - Triage returned findings by blocking status and cause category. Do not send requirement/spec-caused returns back to the implementation loop; route them to requirement finalization or human decision. For non-blocking findings (`Medium` / `Low`), either fix them or record the deferral reason (opening a follow-up task if needed) and finish—never add extra review rounds solely for non-blocking fixes.
@@ -75,3 +97,4 @@ For depth D, pass the list of target files to the independent reviewer (and for 
 - When the same kind of blocking finding recurs repeatedly, do not stop at ad-hoc fixes; record it as a candidate for promotion into static checks, tests, or contracts (changes to rules or skills require human approval).
 - When `rejected` findings (false positives, duplicates, out-of-scope, etc.) or unnecessary escalations accumulate on a given angle, revise severity, output-control, and blocking criteria in [Finding Evaluation and Re-Check Scope](references/finding-evaluation.md), or depth criteria and project-specific review angles.
 - At model updates or periodic reviews, examine round counts, false-positive rates, cap-hit rates, and misses, and prune overly burdensome review steps by human decision.
+- Measure the pre-check against recorded re-review verdicts with `scripts/eval_prior_findings.py` (its docstring defines the cases file), and change the default confidence threshold by human decision.

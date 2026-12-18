@@ -19,7 +19,7 @@ English is the base language for every document and template in this repository,
 | `fresh-doc-audit` | Audits evergreen documentation and instructions as a first-time reader in an isolated context with no conversation history |
 | `decision-check` | Runs typed Gemini Decision 2 checks with shared rate limits and a local record of answers |
 | `model-routing` | Assigns work to an agent, model, effort, and account from a declarative table, with subscription-limit fallback rules |
-| `review-policy` | Determines whether independent pre-integration review is needed, its depth, round cap, request brief, and how findings are evaluated |
+| `review-policy` | Determines whether independent pre-integration review is needed, its depth, round cap, request brief, and how findings are evaluated; pre-checks with Decision whether prior blocking findings are fixed before a re-review |
 
 The fDDD skills reference each other's documents and scripts using relative paths to sibling directories (for example, `../fddd-type-model/references/...`). Keep all skills in the same parent directory when placing them elsewhere.
 

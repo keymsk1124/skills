@@ -57,6 +57,7 @@ Conduct re-reviews starting from the diff since the initial review, without re-e
 - **Depth L:** Inspect only the fix diff for prior blocking findings and its impact boundary.
 - **Depth M / H:** Check (1) resolution of prior blocking findings (if deferred or disputed, do not accept the requester's claim at face value—re-evaluate against contracts and the diff), (2) consistency between the fix diff and its impact boundary, and (3) regressions in key acceptance criteria, contracts, and invariants as well as any verification evasion. Reuse verification evidence for unchanged scope when the conditions in Section 1 hold.
 - Do not re-check non-blocking findings (`Medium` / `Low`) or findings already marked `rejected`.
+- Treat a pre-check verdict in the brief as a pointer to where to look (Section 6). Evaluate each prior blocking finding against the contracts and the diff yourself.
 - Handling new findings discovered outside the fix scope:
   - **Non-blocking:** Do not block approval; record only as a one-line follow-up task candidate.
   - **Blocking:** Report the target location and evidence, and return to the requester to decide whether to address it here or split it into another candidate.
@@ -65,3 +66,18 @@ Conduct re-reviews starting from the diff since the initial review, without re-e
 
 - Record items that cannot be verified due to execution-environment constraints or insufficient tool permissions in a separate "Environment-Blocked (item, reason, action needed to resume)" section rather than mixing them into findings or failures.
 - Only when the resolution of a prior blocking finding itself cannot be confirmed due to environment constraints, re-raise that finding as an unresolved blocking finding and return "Changes Requested."
+
+## 6. Pre-Check Verdicts Before Round 2+
+
+Before a re-review the coordinator runs `scripts/check_prior_findings.py` (see [SKILL.md](../SKILL.md)), which asks Decision one question per prior blocking finding reported as fixed: does the diff from the reviewed commit to the candidate resolve it?
+
+| Verdict | Meaning |
+| --- | --- |
+| `resolved` | The diff removes the cause the finding describes at every place it names |
+| `partial` | The diff removes the cause in some places or cases and leaves others |
+| `unresolved` | The diff leaves the cause in place or does not touch the code the finding names |
+| `undetermined` | No verdict: confidence below the threshold, the diff does not show enough, the diff or a file is unavailable to the check, or Decision is unavailable |
+
+- **Coordinator:** Return a finding with a confident `unresolved` verdict to the implementer before requesting the review. Request the review for every other outcome, including `partial` and `undetermined`, and attach the verdicts to the brief. A candidate returned this way is not submitted for review, so it uses no round.
+- **Reviewer:** The verdict is a hint, not evidence. A `resolved` verdict does not shorten the re-check, and an `unresolved` verdict does not decide the finding. Report the resolution status of each prior blocking finding from the contracts and the diff, and disagree with the pre-check when they differ.
+- The pre-check changes none of the following: the review depth, the round cap, the stall rules in [SKILL.md](../SKILL.md), the overall verdict criteria in Section 2, and the human sign-off at depth H.

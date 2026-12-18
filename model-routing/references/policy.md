@@ -194,7 +194,13 @@ Every dispatch ends with enough information that a reader can reproduce the choi
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=decision p=0.91
 ```
 
-For direct work and dispatches, append `decided_by=decision p=<role confidence>` when using the suggested role or `decided_by=agent` when choosing it yourself. A role with author independence adds the authors and the level:
+For direct work and dispatches, append `decided_by=decision p=<role confidence>` when using the suggested role or `decided_by=agent` when choosing it yourself. In `shadow` mode the agent always chooses, so append `assist=shadow` after `decided_by=agent` whenever `assist.py route` printed `assist`:
+
+```
+route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=agent assist=shadow
+```
+
+A role with author independence adds the authors and the level:
 
 ```
 route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent

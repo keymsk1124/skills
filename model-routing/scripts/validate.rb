@@ -12,7 +12,7 @@ EFFORTS = %w[minimal low medium high xhigh max ultra].freeze
 FORMS = %w[subscription api local].freeze
 KINDS = %w[native cli subagent_oar manual].freeze
 SELECTS = %w[first all cross_vendor].freeze
-VENDOR_FILTERS = %w[any different_from_parent].freeze
+VENDOR_FILTERS = %w[any different_from_author].freeze
 ON_LIMIT = %w[fallback stop].freeze
 
 errors = []

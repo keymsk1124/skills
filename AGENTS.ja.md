@@ -5,5 +5,9 @@
 1. **スクリプトの変更:** 不具合を直すときは、先に `tests/test_scripts.py` へ失敗するテストを足してから直す。変更後は `python3 -m unittest discover -s tests` を通す。
 2. **書き方:** `SKILL.md`・`references/`・`assets/`・`README.md`・`AGENTS.md`・コメントは、過去の版を知らない初見の読者向けに現在の振る舞いだけを肯定形で書く。特定のプロジェクトの名前・パス・コマンドはスキルに書かず、「プロジェクトの作業ルール（`AGENTS.md` 等）」として参照する。
 3. **行動評価:** fDDD のスキルの手順を変えたときは、変更前後のエージェントの行動を評価ケースで比べる。評価ケースは利用側のリポジトリ `keyam1124/tasky` の `evals/fddd/cases.md` にある。その `evals/fddd/setup.py` に、このリポジトリのパスを `--skills`、比較元のコミットを `--old-skills-ref` として渡す。
-4. **スキルの追加:** 最上位に `<name>/SKILL.md` を置き、frontmatter の `name` をディレクトリ名と同じにして `license: MIT` を書き、ルートの `LICENSE` を `<name>/LICENSE.txt` に写す。
+4. **スキルの追加と命名:** 最上位に `<name>/SKILL.md` を置き、frontmatter の `name` をディレクトリ名と同じにして `license: MIT` を書き、ルートの `LICENSE` を `<name>/LICENSE.txt` に写す。`<name>` は次のように決める。
+   - 英小文字・数字と、語の間に 1 つずつ置くハイフンだけで 1〜64 文字にし、予約語の `anthropic` と `claude` を名前のどこにも含めない（Agent Skills の仕様と Claude のスキルの規則。`tests/test_layout.py` が検査する）。
+   - スキルが扱う作業か対象を、ほかに入れているスキルやハーネス組み込みのコマンドと見分けられる具体さで名付ける（`fresh-doc-audit`、`model-routing`）。`helper`・`utils`・`docs` のような汎用の語では、いつ使うスキルなのかが伝わらない。
+   - 1 つのワークフローに属するスキルには共通の接頭辞と工程名を付け（`fddd-discover`、`fddd-review`）、そのワークフローの入口のルーターには接頭辞だけを付ける（`fddd`）。
+   - 公開したスキルの名前は変えない。利用側のリポジトリはディレクトリ名を含むパスでスクリプトを呼び、インストールしたリンクも名前で張られている。
 5. **言語規約（英語ベース + `.ja` 兄弟ファイル）:** すべての文書とテンプレート（`tests/` とドットディレクトリ外のすべての Markdown ファイル、および `*/assets/` 配下のすべてのファイル）は英語を正本とし、エージェントは英語版のみを読む。これらの各ファイルには `<stem>.ja<ext>` の日本語兄弟ファイル（およびその逆）を並べて置き、同じコミットで両方を更新する。`SKILL.ja.md` はハーネスがスキルとして扱わないよう YAML frontmatter を置かない。

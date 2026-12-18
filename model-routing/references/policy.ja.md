@@ -2,11 +2,23 @@
 
 決定の正確な順序と、間違えやすいケース。
 
+## 作成者からの独立
+
+`vendor: different_from_author` または `select: cross_vendor` の役割は、作成者（レビューや判定の対象を作ったモデル）から独立して走る。モデルのベンダーは `models.<id>.vendor` を使い、省略時はモデルのアカウントの `provider` を使う。
+
+- 対象を作った実行の `route:` 行と `fallback:` 行から作成者を特定する。対象に出力が含まれるモデルはすべて作成者に数え、親が自分で対象を編集したなら親も含める。judge では全候補を作ったモデルが作成者になる。ユーザーが作成者として名指ししたモデルも数える。
+- 作成者のモデルを使うターゲットは使わない。同じモデルで Effort だけ違うものも作成者のモデルである。
+- 残る候補を、どの作成者ともベンダーが異なる別ベンダーの候補と、作成者と同じベンダーの候補に分ける。`use` と、`on_limit` が `fallback` ならチェーンにある別ベンダーの候補をすべて試してから、作成者と同じベンダーの候補を試す。役割のポリシーが `require_different_vendor: true` なら、作成者と同じベンダーの候補を外す。
+- `on_limit: fallback` なら、主ターゲットは `use` の別ベンダーの候補から選ぶ。どれも使えなければフォールバックを始める。その候補の列の末尾には、`use` とチェーンにある作成者と同じベンダーの候補が並ぶ。
+- 実行するターゲットについて、作成者と `independence=vendor` または `independence=model` を報告する。
+- 作成者が不明なら候補を残し、`independence check did not run` と報告する。ハーネス名から作成者を推測しない。1つのハーネスは複数のベンダーを持てる。
+- `use` と、`on_limit` が `fallback` ならチェーンに候補が1つも残らなければ停止する。
+
 ## 主ターゲットの選択
 
-`models.<id>.vendor` を使い、省略時はモデルのアカウントの `provider` を使う。利用可否の確認前に `vendor: different_from_parent` と `select: cross_vendor` を適用する。親のベンダーが不明なら検査を省略したことを伝え、候補を残す。ベンダーの条件で候補がゼロになれば停止する。
+利用可否の確認前に独立の規則を適用する。作成者からの独立を求める役割では、以下の候補は規則が主ターゲットに認めるものだけを指す。
 
-- `first`（既定）と `cross_vendor` は1件を選ぶ。適格な候補のうちユーザー指定を優先し、それ以外は記載順に選ぶ。利用可能な候補がなく、接続可能な候補が上限または認証ブロックで使えない場合は、接続可能な最優先候補を起点にフォールバックを判定する。全候補に接続できない場合は不足するアダプタを報告して停止する。
+- `first`（既定）と `cross_vendor` は1件を選ぶ。`cross_vendor` は役割の `vendor` が `any` でも独立の規則を適用する。適格な候補のうちユーザー指定を優先し、それ以外は記載順に選ぶ。利用可能な候補がなく、接続可能な候補が上限または認証ブロックで使えない場合は、接続可能な最優先候補を起点にフォールバックを判定する。全候補に接続できない場合は不足するアダプタを報告して停止する。
 - `all` は適格なターゲットごとに1席を割り当てる。全席で同じ事前確認を行う。利用できない席や再試行後も失敗した席は代替せずに外す。開始時と結果報告時の両方で2席以上を必要とする。
 
 ## 事前確認
@@ -45,14 +57,19 @@ usable   otherwise
 
 ```
 if policy.on_limit == "stop": report and stop
-previous = primary
+previous = primary, or the first use target when the independence rule removed them all
+candidates = chain
+if author independence:
+    drop author models from candidates
+    append the author-vendor targets of use
+    move author-vendor targets after the other-vendor targets
+    under require_different_vendor, drop author-vendor targets
 hops = 0
-for target in chain:
+for target in candidates:
     if hops >= max_hops: break
     skip primary and targets already tried
     skip manual targets, missing adapters and rejected slugs
     skip unavailable accounts and models capped for this run
-    skip vendors excluded by the role or policy.require_different_vendor
     skip forms outside fallback_forms
     if task escalation and account(target) != account(previous): skip
     if confirm_cross_form and form(target) != form(previous): pause for approval
@@ -95,18 +112,18 @@ report attempts and skipped candidates
 
 ### 2. フォールバックなしのサブスク上限
 
-親が DeepSeek の場合、`review` は `astra-med` で走る。Codex が `You've hit your usage limit. Try again at 3:00 PM.` を返す。`openai-sub` を15:00まで上限中にする。`independent` にはチェーンがあるので `opus-high` へ進む。ポリシーが `no-fallback` なら、止まって報告する。
+DeepSeek が変更を書いたので、`review` は `astra-med` で走る。Codex が `You've hit your usage limit. Try again at 3:00 PM.` を返す。`openai-sub` を15:00まで上限中にする。`independent` にはチェーンがあるので、上限中の `astra-high` を飛ばして `opus-high` へ進む。ポリシーが `no-fallback` なら、止まって報告する。
 
 ```
 stopped: astra-med (openai-sub quota, retry_after=2026-12-11T15:00:00Z)
 policy=no-fallback has no chain. No work was run on another account.
 ```
 
-親モデルで黙ってレビューを実行しない。
+作成者のモデルで黙ってレビューを実行しない。
 
 ### 3. Claude の5時間上限
 
-`final-review` は `opus-high` で走る。Claude Code が `Claude usage limit reached. Resets at 14:00.` を返す。`anthropic-sub` を上限中にする。`independent` は親と別ベンダーを要求する。親が DeepSeek なら `astra-high`（OpenAI）が適格。親が Codex/OpenAI なら `astra-high` は適格でないので `flash-max` を試す。どの検査を実行したかを言う。
+`final-review` は `opus-high` で走る。Claude Code が `Claude usage limit reached. Resets at 14:00.` を返す。`anthropic-sub` を上限中にする。役割はレビュアーを作成者のモデルから外す。DeepSeek が変更を書いたなら次は `astra-high`（OpenAI）で走る。Astra が書いたなら `astra-high`（作成者のモデル）と `sonnet-high`（上限中の `anthropic-sub`）を飛ばし、`flash-max` を実行する。独立の水準を報告する。
 
 ### 4. 拒否されたモデル ID
 
@@ -122,9 +139,9 @@ panel: 2/3 seats (astra-high dropped: openai-sub quota until 15:00)
 
 2席を下回るなら、止まってパネルを実行できないと報告する。1モデルのパネルはパネルではない。
 
-### 6. 親ベンダー不明の judge
+### 6. 作成者不明の judge
 
-`judge` は `select: cross_vendor` を使う。現在のモデルがツールに公開されていない。最初のターゲットを取り、実行し、`vendor check did not run` と述べる。ハーネス名から親のベンダーを推測しない。ハーネスは複数ベンダーを持てる。
+`judge` は `select: cross_vendor` を使う。候補はルーティングした実行の外から来ており、どの route 行も候補のモデルを示していない。最初のターゲットを取り、実行し、`independence check did not run` と述べる。ハーネス名から作成者を推測しない。1つのハーネスは複数のベンダーを持てる。
 
 ### 7. 1モデルだけが上限
 
@@ -137,6 +154,14 @@ panel: 2/3 seats (astra-high dropped: openai-sub quota until 15:00)
 ### 9. テスト失敗
 
 `implementation` の `flash-high` で同じテストが2回失敗する。設定例の `standard` チェーンには別のアカウントと元のターゲットしかない。両方の失敗を報告して終了する。同一アカウントに適格な別候補があれば最後に1回試す。
+
+### 10. Astra の実装後のレビュー
+
+`hard-problem` が `astra-high` で走った。`review` は `astra-med`、`opus-high`、`flash-max` を列挙する。`astra-med` は Effort が低いだけで作成者のモデルなので飛ばす。`opus-high`（Anthropic）は別ベンダーである。これを実行し、`independence=vendor` と報告する。
+
+### 11. 作成者と同じベンダーしか残らない
+
+Opus が変更を書いた。`openai-sub` と `opencode-go` は上限中。`review` では `astra-med` と `flash-max` が使えず、`opus-high` は作成者のモデルである。`independent` チェーンでは `astra-high` と `flash-max` が使えず、`opus-high` は飛ばす。残る候補は、作成者と同じベンダーの別モデルである `sonnet-high` だけになる。これを実行し、`independence=model` と報告する。`require_different_vendor: true` なら代わりに停止する。
 
 ## Effort の調整
 
@@ -169,6 +194,14 @@ effective = highest level in model.efforts <= effective
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription
 ```
 
+作成者からの独立を求める役割では、作成者と水準を足す。
+
+```
+route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor
+```
+
+作成者が複数ならカンマで区切る（`author=gpt-6.3-astra,deepseek-v4.1-flash`）。作成者が不明なら `author=unknown independence=unchecked` と書く。
+
 切り替え時。
 
 ```
@@ -181,4 +214,4 @@ fallback: flash-high -> astra-med (opencode-go rate; policy=standard; hop 1/2)
 stopped: role=final-review target=opus-high (anthropic-sub quota; retry_after=...; policy=independent)
 ```
 
-報告は、落としたパネル席、継承した Effort、実行できなかったベンダー検査も名指しする。それ以外は要らない。
+報告は、落としたパネル席、継承した Effort、実行できなかった独立の検査も名指しする。それ以外は要らない。

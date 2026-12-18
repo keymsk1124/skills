@@ -215,13 +215,13 @@ policies:
     on_limit: stop
     chain: []
 
-  # レビューと judge は親とベンダーを共有しない。チェーンは実行時に
-  # ベンダーで絞る。
+  # レビューと judge は作成者のモデルで走らせず、別ベンダーを優先する。
+  # チェーンは実行時に作成者を基準に絞り込み、並べ替える。作成者の
+  # ベンダーを禁じるには require_different_vendor: true を足す。
   independent:
     on_limit: fallback
     chain: [astra-high, opus-high, sonnet-high, flash-max]
     max_hops: 2
-    require_different_vendor: true
 
   # アカウントのリセットを待つべき作業のための明示的な「フォールバックなし」。
   no-fallback:
@@ -241,7 +241,7 @@ roles:
     policy: standard
 
   - id: judge
-    when: "The task is to score or choose among candidates, and the judge must come from another vendor."
+    when: "The task is to score or choose among candidates, and the judge must be independent of the candidates' authors."
     use: [opus-high, astra-high, flash-max]
     select: cross_vendor
     policy: independent
@@ -256,14 +256,14 @@ roles:
     when: "The task is a branch, release, or pull-request review after task-level reviews passed."
     use: [opus-high, astra-high, flash-max]
     policy: independent
-    vendor: different_from_parent
+    vendor: different_from_author
     read_only: true
 
   - id: review
     when: "The task is to review one diff or artifact for defects before integration."
     use: [astra-med, opus-high, flash-max]
     policy: independent
-    vendor: different_from_parent
+    vendor: different_from_author
     read_only: true
 
   - id: judgment

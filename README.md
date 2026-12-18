@@ -47,7 +47,7 @@ Run `fddd-discover/scripts/check_claims.sh`, `fddd-review/scripts/check_drift.sh
 python3 -m unittest discover -s tests
 ```
 
-`tests/test_scripts.py` verifies each skill's `scripts/` against fixture data in temporary directories, and `tests/test_layout.py` checks that each skill's `name` matches its directory name, `LICENSE.txt` matches the root `LICENSE`, frontmatter contains `license: MIT`, every Markdown file outside `tests/` and dot-directories, plus every file under `*/assets/`, has a `<stem>.ja<ext>` sibling (and vice versa), and no `SKILL.ja.md` starts with `---`. Run the suite after any change.
+`tests/test_scripts.py` verifies each skill's `scripts/` against fixture data in temporary directories, and `tests/test_layout.py` checks that each skill's `name` matches its directory name and is 1–64 characters of lowercase letters, digits, and single hyphens between words with neither `anthropic` nor `claude` anywhere in it, `LICENSE.txt` matches the root `LICENSE`, frontmatter contains `license: MIT`, every Markdown file outside `tests/` and dot-directories, plus every file under `*/assets/`, has a `<stem>.ja<ext>` sibling (and vice versa), and no `SKILL.ja.md` starts with `---`. Run the suite after any change.
 
 ## License
 

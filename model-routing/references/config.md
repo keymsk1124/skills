@@ -143,7 +143,6 @@ policies:
     on_limit: fallback
     chain: [astra-high, opus-high, sonnet-high, flash-max]
     max_hops: 2
-    require_different_vendor: true
 ```
 
 | Field | Required | Meaning |
@@ -151,7 +150,7 @@ policies:
 | `on_limit` | yes | `fallback` or `stop`. |
 | `chain` | yes | Ordered target ids tried after the role's own target. Use `chain: []` when `on_limit` is `stop`. |
 | `max_hops` | no | Overrides `defaults.max_hops`. Counts dispatched fallbacks, not skipped targets. |
-| `require_different_vendor` | no | Skip a hop whose model vendor equals the parent's vendor. If the parent vendor is unknown, allow it and say the check did not run. |
+| `require_different_vendor` | no | `true` removes every candidate whose vendor matches an author's vendor in a role with author independence. When omitted or `false`, such a candidate runs only after every other-vendor candidate. See `references/policy.md`. |
 | `fallback_forms` | no | Overrides `defaults.fallback_forms` for this policy. |
 
 `on_limit: stop` with a non-empty chain is a warning: the chain is ignored. `on_limit: fallback` with an empty chain is an error.
@@ -170,7 +169,7 @@ roles:
     when: "The task is to review a diff or an artifact for defects before integration."
     use: [astra-med, opus-high, flash-max]
     policy: independent
-    vendor: different_from_parent
+    vendor: different_from_author
     read_only: true
 ```
 
@@ -180,8 +179,8 @@ roles:
 | `when` | yes | One or two sentences describing the dominant work. First match wins; file order is priority. |
 | `use` | yes | A target id or a list of target ids. |
 | `policy` | yes | Must exist in `policies`. |
-| `select` | no | `first` (default), `all`, `cross_vendor`. With `first`, the first eligible target wins. |
-| `vendor` | no | `any` (default) or `different_from_parent`. |
+| `select` | no | `first` (default), `all`, `cross_vendor`. With `first`, the first eligible target wins. `cross_vendor` selects one target like `first` and always applies author independence. |
+| `vendor` | no | `any` (default) or `different_from_author`. `different_from_author` never uses the model that produced the work and prefers another vendor; `references/policy.md` gives the rule. |
 | `read_only` | no | `true` means the subagent gets no write tools. The role's dispatch must honor it. |
 
 Put the most specific rule first; the first match wins. The example follows that order.
@@ -224,7 +223,8 @@ The validator checks these. Fix errors; review warnings.
 - Every model has an existing account, at least one valid effort, and at least one slug whose agent exists.
 - Every target's agent has a slug, its effort is in the model's ladder, and its agent is allowed by the account.
 - Every policy chain target exists; `fallback` has a non-empty chain.
-- Every role id is unique, `when` is not empty, and `use` targets exist.
+- Every role id is unique, `when` is not empty, and `use` targets exist. `select` is `first`, `all`, or `cross_vendor`; `vendor` is `any` or `different_from_author`; `read_only` is a boolean.
+- Every policy's `max_hops` is a non-negative integer and `require_different_vendor` is a boolean.
 - `defaults.role` exists; `defaults.max_hops` is a non-negative integer.
 - `defaults.cooldown`, `defaults.rate_cooldown`, `defaults.fallback_forms`, and `defaults.confirm_cross_form` have the right types when present. Every listed fallback form is `subscription`, `api`, or `local`; a policy's `fallback_forms` follows the same rule.
 - Allocation floor ≤ ceiling; deltas are integers.

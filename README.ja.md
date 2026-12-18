@@ -47,7 +47,7 @@ cd skills
 python3 -m unittest discover -s tests
 ```
 
-`tests/test_scripts.py` は各スキルの `scripts/` を一時ディレクトリの固定データで検査し、`tests/test_layout.py` は、各スキルの `name` がディレクトリ名と同じか、`LICENSE.txt` がルートの `LICENSE` と同じ文面か、frontmatter に `license: MIT` があるか、`tests/` とドットディレクトリ外のすべての Markdown ファイルおよび `*/assets/` 配下のすべてのファイルに `<stem>.ja<ext>` 兄弟ファイル（およびその逆）が揃っているか、`SKILL.ja.md` が `---` で始まっていないかを検査する。変更したら通す。
+`tests/test_scripts.py` は各スキルの `scripts/` を一時ディレクトリの固定データで検査し、`tests/test_layout.py` は、各スキルの `name` がディレクトリ名と同じか、英小文字・数字と、語の間に 1 つずつ置くハイフンだけの 1〜64 文字で、どこにも `anthropic` と `claude` を含まないか、`LICENSE.txt` がルートの `LICENSE` と同じ文面か、frontmatter に `license: MIT` があるか、`tests/` とドットディレクトリ外のすべての Markdown ファイルおよび `*/assets/` 配下のすべてのファイルに `<stem>.ja<ext>` 兄弟ファイル（およびその逆）が揃っているか、`SKILL.ja.md` が `---` で始まっていないかを検査する。変更したら通す。
 
 ## ライセンス
 

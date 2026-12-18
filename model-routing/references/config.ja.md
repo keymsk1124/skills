@@ -143,7 +143,6 @@ policies:
     on_limit: fallback
     chain: [astra-high, opus-high, sonnet-high, flash-max]
     max_hops: 2
-    require_different_vendor: true
 ```
 
 | フィールド | 必須 | 意味 |
@@ -151,7 +150,7 @@ policies:
 | `on_limit` | はい | `fallback` または `stop`。 |
 | `chain` | はい | 役割自身のターゲットの後に試すターゲット ID の順序。`on_limit` が `stop` なら `chain: []`。 |
 | `max_hops` | いいえ | `defaults.max_hops` を上書き。派遣したフォールバックを数え、スキップは数えない。 |
-| `require_different_vendor` | いいえ | モデルのベンダーが親と同じホップを飛ばす。親ベンダーが不明なら許可し、検査を実行しなかったと述べる。 |
+| `require_different_vendor` | いいえ | `true` なら、作成者からの独立を求める役割で、ベンダーが作成者と同じ候補をすべて外す。省略時または `false` なら、そうした候補は別ベンダーの候補をすべて試した後にだけ走る。`references/policy.md` を参照。 |
 | `fallback_forms` | いいえ | このポリシーの `defaults.fallback_forms` を上書き。 |
 
 `on_limit: stop` で空でないチェーンは警告。チェーンは無視される。`on_limit: fallback` で空のチェーンはエラー。
@@ -170,7 +169,7 @@ roles:
     when: "The task is to review a diff or an artifact for defects before integration."
     use: [astra-med, opus-high, flash-max]
     policy: independent
-    vendor: different_from_parent
+    vendor: different_from_author
     read_only: true
 ```
 
@@ -180,8 +179,8 @@ roles:
 | `when` | はい | 主たる作業を述べる1〜2文。先に一致したものが勝ち、ファイル順が優先度。 |
 | `use` | はい | ターゲット ID、またはターゲット ID のリスト。 |
 | `policy` | はい | `policies` に存在すること。 |
-| `select` | いいえ | `first`（既定）、`all`、`cross_vendor`。`first` は最初の適格ターゲット。 |
-| `vendor` | いいえ | `any`（既定）、`different_from_parent`。 |
+| `select` | いいえ | `first`（既定）、`all`、`cross_vendor`。`first` は最初の適格ターゲット。`cross_vendor` は `first` と同じく1件を選び、常に作成者からの独立を適用する。 |
+| `vendor` | いいえ | `any`（既定）、`different_from_author`。`different_from_author` は対象を作ったモデルを使わず、別ベンダーを優先する。規則は `references/policy.md` にある。 |
 | `read_only` | いいえ | `true` ならサブエージェントに書き込みツールを与えない。役割の派遣が守ること。 |
 
 最も具体的なルールを先に置く。先に一致したものが勝つ。例もその順。
@@ -224,7 +223,8 @@ validator が次を検査する。エラーは直し、警告は確認する。
 - 各モデルに存在するアカウント、有効な Effort が1つ以上、存在するエージェントのスラッグが1つ以上ある。
 - 各ターゲットのエージェントがスラッグを持ち、Effort がモデルのラダーにあり、エージェントがアカウントに許可されている。
 - 各ポリシーのチェーンのターゲットが存在し、`fallback` は空でないチェーンを持つ。
-- 各役割 ID が一意で、`when` が空でなく、`use` のターゲットが存在する。
+- 各役割 ID が一意で、`when` が空でなく、`use` のターゲットが存在する。`select` は `first`・`all`・`cross_vendor`、`vendor` は `any`・`different_from_author` のいずれかで、`read_only` は真偽値。
+- 各ポリシーの `max_hops` は0以上の整数で、`require_different_vendor` は真偽値。
 - `defaults.role` が存在し、`defaults.max_hops` が0以上の整数。
 - `defaults.cooldown`、`defaults.rate_cooldown`、`defaults.fallback_forms`、`defaults.confirm_cross_form` の型が正しい。列挙された形態は `subscription`、`api`、`local` のいずれか。ポリシーの `fallback_forms` も同じ。
 - Effort の下限が上限以下で、差分が整数。

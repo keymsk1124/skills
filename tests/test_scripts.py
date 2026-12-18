@@ -71,6 +71,12 @@ class ModelRouting(unittest.TestCase):
         self.validate(example)
         self.validate(ROUTING / 'assets/model-routing.example.ja.yml')
 
+    def test_role_vendor_filter_names_the_author(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.assertIn('vendor: different_from_author', example)
+        self.config.write_text(example.replace('different_from_author', 'different_from_parent'))
+        self.assertIn('roles[', self.validate(code=1).stdout)
+
 
 def entry(cid, spec='model.qnt::inv_a', result='PASS', evidence=None, **extra):
     fields = {

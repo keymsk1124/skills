@@ -44,6 +44,16 @@ class Layout(unittest.TestCase):
             with self.subTest(skill=skill.name):
                 self.assertRegex(frontmatter(skill / 'SKILL.md'), rf'(?m)^name: {re.escape(skill.name)}$')
 
+    def test_skill_name_follows_the_naming_rules(self):
+        # Agent Skills specification and Claude's skill rules: 1-64 characters of
+        # lowercase letters, digits, and single inner hyphens, without reserved words.
+        for skill in skills():
+            with self.subTest(skill=skill.name):
+                self.assertRegex(skill.name, r'\A[a-z0-9]+(-[a-z0-9]+)*\Z')
+                self.assertLessEqual(len(skill.name), 64)
+                for reserved in ('anthropic', 'claude'):
+                    self.assertNotIn(reserved, skill.name)
+
     def test_every_doc_and_template_has_matching_ja_sibling(self):
         files = docs_and_templates()
         self.assertTrue(files)

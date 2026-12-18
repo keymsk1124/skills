@@ -2,11 +2,23 @@
 
 The exact order of decisions, and the cases that are easy to get wrong.
 
+## Independence from the author
+
+A role with `vendor: different_from_author` or `select: cross_vendor` runs independently of the author: the model or models that produced the work it reviews or judges. A model's vendor is `models.<id>.vendor`, falling back to the model account's `provider`.
+
+- Identify the authors from the `route:` and `fallback:` lines of the runs that produced the work. Count every model whose output is in that work, including the parent when it edited the work itself. For a judge, the authors are the models behind all candidates. A model the user names as an author counts too.
+- Never use a target whose model is an author model. The same model at another effort is still the author's model.
+- Split the remaining candidates into other-vendor candidates, whose vendor differs from every author's vendor, and author-vendor candidates. Try every other-vendor candidate in `use`, and in the chain when `on_limit` is `fallback`, before any author-vendor candidate. With `require_different_vendor: true` on the role's policy, drop the author-vendor candidates.
+- With `on_limit: fallback`, select the primary from the other-vendor candidates in `use`. When none is usable, start fallback; its candidate list ends with the author-vendor candidates of `use` and the chain.
+- Report the authors and `independence=vendor` or `independence=model` for the target that runs.
+- When the authors are unknown, keep the candidates and report `independence check did not run`. Do not infer an author from the harness name; one harness can host several vendors.
+- If no candidate remains in `use` or, when `on_limit` is `fallback`, in the chain, stop.
+
 ## Select a primary
 
-Use `models.<id>.vendor`, falling back to the model account's `provider`. Apply `vendor: different_from_parent` and `select: cross_vendor` before checking availability. When the parent vendor is unknown, report the skipped check and keep the candidates. If the vendor filter removes every candidate, stop.
+Apply the independence rule before checking availability. Under author independence, the candidates below are only those the rule allows as the primary.
 
-- `first` (default) and `cross_vendor` select one target. Prefer a user-named eligible candidate, otherwise use file order. If no candidate is usable and at least one reachable candidate is capped or blocked, start fallback from the preferred reachable candidate. If none are reachable, report the missing adapters and stop.
+- `first` (default) and `cross_vendor` select one target. `cross_vendor` applies the independence rule even when the role's `vendor` is `any`. Prefer a user-named eligible candidate, otherwise use file order. If no candidate is usable and at least one reachable candidate is capped or blocked, start fallback from the preferred reachable candidate. If none are reachable, report the missing adapters and stop.
 - `all` runs one seat per eligible target. Drop unavailable seats without replacement, including seats that fail after retries. Require at least two seats before dispatch and for a panel result. Each seat uses the same preflight checks.
 
 ## Preflight
@@ -45,14 +57,19 @@ Use the policy's `max_hops` and `fallback_forms`, then the corresponding default
 
 ```
 if policy.on_limit == "stop": report and stop
-previous = primary
+previous = primary, or the first use target when the independence rule removed them all
+candidates = chain
+if author independence:
+    drop author models from candidates
+    append the author-vendor targets of use
+    move author-vendor targets after the other-vendor targets
+    under require_different_vendor, drop author-vendor targets
 hops = 0
-for target in chain:
+for target in candidates:
     if hops >= max_hops: break
     skip primary and targets already tried
     skip manual targets, missing adapters and rejected slugs
     skip unavailable accounts and models capped for this run
-    skip vendors excluded by the role or policy.require_different_vendor
     skip forms outside fallback_forms
     if task escalation and account(target) != account(previous): skip
     if confirm_cross_form and form(target) != form(previous): pause for approval
@@ -95,18 +112,18 @@ The task restarts from scratch on the new target with the same brief. Do not han
 
 ### 2. A subscription cap with no fallback
 
-For a DeepSeek parent, `review` runs on `astra-med`. Codex returns `You've hit your usage limit. Try again at 3:00 PM.` Record `openai-sub` capped until 15:00. `independent` has a chain, so skip the capped `astra-high` and continue to `opus-high`. If the policy were `no-fallback`, stop and report:
+DeepSeek wrote the change, so `review` runs on `astra-med`. Codex returns `You've hit your usage limit. Try again at 3:00 PM.` Record `openai-sub` capped until 15:00. `independent` has a chain, so skip the capped `astra-high` and continue to `opus-high`. If the policy were `no-fallback`, stop and report:
 
 ```
 stopped: astra-med (openai-sub quota, retry_after=2026-12-11T15:00:00Z)
 policy=no-fallback has no chain. No work was run on another account.
 ```
 
-Do not silently run the review on the parent model.
+Do not silently run the review on the author's model.
 
 ### 3. Claude 5-hour limit
 
-`final-review` runs on `opus-high`. Claude Code returns `Claude usage limit reached. Resets at 14:00.` Record `anthropic-sub` capped. `independent` requires a different vendor from the parent. If the parent is DeepSeek, `astra-high` (OpenAI) qualifies; if the parent is Codex/OpenAI, `astra-high` does not, so try `flash-max`. Say which check ran.
+`final-review` runs on `opus-high`. Claude Code returns `Claude usage limit reached. Resets at 14:00.` Record `anthropic-sub` capped. The role keeps the reviewer off the author's model. If DeepSeek wrote the change, `astra-high` (OpenAI) runs next. If Astra wrote it, skip `astra-high` (the author's model) and `sonnet-high` (on the capped `anthropic-sub`), and run `flash-max`. Report the independence level.
 
 ### 4. Rejected model id
 
@@ -122,9 +139,9 @@ panel: 2/3 seats (astra-high dropped: openai-sub quota until 15:00)
 
 Below two seats, stop and report that the panel cannot run. A one-model panel is not a panel.
 
-### 6. Judge with an unknown parent vendor
+### 6. Judge with unknown authors
 
-`judge` uses `select: cross_vendor`. The current model is not exposed to the tool. Take the first target, run it, and say `vendor check did not run`. Do not invent the parent's vendor from the harness name; the harness can host several vendors.
+`judge` uses `select: cross_vendor`. The candidates came from outside the routed runs, and no route line names their models. Take the first target, run it, and say `independence check did not run`. Do not infer an author from the harness name; one harness can host several vendors.
 
 ### 7. A single model is capped
 
@@ -137,6 +154,14 @@ Below two seats, stop and report that the panel cannot run. A one-model panel is
 ### 9. Failing test
 
 `implementation` on `flash-high` fails the same test twice. The example `standard` chain offers only other accounts and the original target. Report both failures and stop. An eligible same-account alternative would get one final attempt.
+
+### 10. Review after an Astra implementation
+
+`hard-problem` ran on `astra-high`. `review` lists `astra-med`, `opus-high`, and `flash-max`. `astra-med` is the author's model at a lower effort, so skip it. `opus-high` (Anthropic) is from another vendor. Run it and report `independence=vendor`.
+
+### 11. Only the author's vendor is left
+
+Opus wrote the change. `openai-sub` and `opencode-go` are capped. In `review`, `astra-med` and `flash-max` are unavailable and `opus-high` is the author's model. In the `independent` chain, `astra-high` and `flash-max` are unavailable and `opus-high` is skipped. `sonnet-high` is a different model from the author's vendor and is the only candidate left. Run it and report `independence=model`. With `require_different_vendor: true`, stop instead.
 
 ## Effort adjustment
 
@@ -169,6 +194,14 @@ Every dispatch ends with enough information that a reader can reproduce the choi
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription
 ```
 
+A role with author independence adds the authors and the level:
+
+```
+route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor
+```
+
+Separate several authors with commas (`author=gpt-6.3-astra,deepseek-v4.1-flash`). When the authors are unknown, write `author=unknown independence=unchecked`.
+
 On a switch:
 
 ```
@@ -181,4 +214,4 @@ On a stop:
 stopped: role=final-review target=opus-high (anthropic-sub quota; retry_after=...; policy=independent)
 ```
 
-The report also names dropped panel seats, inherited efforts, and skipped vendor checks. Nothing else is required.
+The report also names dropped panel seats, inherited efforts, and skipped independence checks. Nothing else is required.

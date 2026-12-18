@@ -16,7 +16,7 @@ Read `~/.agents/model-routing.yml` (`MODEL_ROUTING_CONFIG` overrides it). Run **
 
 Split independent deliverables by type of work. For each, take the first `roles` entry whose `when` matches the dominant work, or `defaults.role` if none match.
 
-Read `~/.agents/model-routing.state.json` (`MODEL_ROUTING_STATE` overrides it). Apply the policy's selection and preflight rules to `use`, then adjust effort for each selected target. Check availability again immediately before dispatch.
+Read `~/.agents/model-routing.state.json` (`MODEL_ROUTING_STATE` overrides it). For a role with author independence, identify the models that produced the work under review or judgment. Apply the policy's independence, selection and preflight rules to `use`, then adjust effort for each selected target. Check availability again immediately before dispatch.
 
 ## 3. Dispatch and verify
 
@@ -26,7 +26,7 @@ Classify failures using the account's `signals` first, then the dispatch referen
 
 ## 4. Report
 
-For a single attempt, retain the route line and give the result. For multiple attempts, summarize them in a table with role, target, agent, model, effort, account, form and result. Include state changes, skipped candidates, dropped seats, inherited effort and any vendor check that could not run.
+For a single attempt, retain the route line and give the result. For multiple attempts, summarize them in a table with role, target, agent, model, effort, account, form and result. Include state changes, skipped candidates, dropped seats, inherited effort, the independence level and any independence check that could not run.
 
 ## Setup
 

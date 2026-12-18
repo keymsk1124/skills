@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import fcntl
 from http.client import HTTPException
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -23,23 +24,48 @@ MAX_INPUT = 40_000
 MINUTE_TOKENS = 45_000
 MINUTE_REQUESTS = 190
 DAILY_REQUESTS = 9_500
+DEFAULT_MAX_WAIT = 120
 
 
 class Unavailable(Exception):
     """Carry only a public reason code to the caller."""
 
 
-def api_key():
+def wait_budget(max_wait):
+    seconds = float(os.environ.get("DECISION_CHECK_MAX_WAIT", DEFAULT_MAX_WAIT))
+    if not math.isfinite(seconds) or seconds < 0:
+        raise Unavailable("invalid_max_wait")
+    return seconds if max_wait is None else min(seconds, max_wait)
+
+
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise Unavailable("busy")
+    return seconds
+
+
+def pause(delay, deadline):
+    if delay >= remaining(deadline):
+        raise Unavailable("busy")
+    time.sleep(delay)
+
+
+def api_key(deadline):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key and sys.platform == "darwin":
         try:
             result = subprocess.run(
                 ["security", "find-generic-password", "-s", "gemini-decision-api", "-w"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                timeout=min(10, remaining(deadline)),
             )
+            remaining(deadline)
             if result.returncode == 0:
                 key = result.stdout.strip()
-        except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        except subprocess.TimeoutExpired:
+            raise Unavailable("busy") from None
+        except (OSError, UnicodeError):
             pass
     if not key:
         raise Unavailable("missing_key")
@@ -66,12 +92,14 @@ def estimate(body):
     return 64 + (ascii_count + 2) // 3 + len(content) - ascii_count + images * image_tokens
 
 
-def reserve(path, tokens):
+def reserve(path, tokens, deadline=None):
     """Serialize admission across processes. Release the lock before sleeping or sending."""
+    if deadline is None:
+        deadline = time.monotonic() + wait_budget(None)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     pacific = ZoneInfo("America/Los_Angeles")
     while True:
-        with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        with closing(sqlite3.connect(path, timeout=min(10, remaining(deadline)))) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS attempts (at REAL, tokens INTEGER)")
             db.execute("CREATE INDEX IF NOT EXISTS by_time ON attempts(at)")
@@ -82,14 +110,21 @@ def reserve(path, tokens):
             daily, = db.execute("SELECT COUNT(*) FROM attempts WHERE at >= ?", (midnight,)).fetchone()
             if daily >= DAILY_REQUESTS:
                 raise Unavailable("daily_limit")
-            count, used, oldest = db.execute(
-                "SELECT COUNT(*), COALESCE(SUM(tokens), 0), MIN(at) FROM attempts WHERE at > ?",
+            recent = db.execute(
+                "SELECT at, tokens FROM attempts WHERE at > ? ORDER BY at",
                 (now - 60,),
-            ).fetchone()
+            ).fetchall()
+            count = len(recent)
+            used = sum(cost for _, cost in recent)
+            remaining(deadline)
             if count < MINUTE_REQUESTS and used + tokens <= MINUTE_TOKENS:
                 return db.execute("INSERT INTO attempts VALUES (?, ?)", (now, tokens)).lastrowid
-            delay = oldest + 60 - now
-        time.sleep(delay)
+            for at, cost in recent:
+                count -= 1
+                used -= cost
+                if count < MINUTE_REQUESTS and used + tokens <= MINUTE_TOKENS:
+                    break
+        pause(max(0, at + 60 - time.time()), deadline)
 
 
 def number_in(value, upper):
@@ -120,38 +155,44 @@ def parse_response(data, questions, key):
         raise Unavailable("invalid_response") from None
 
 
-def post(body, key, state, tokens):
+def post(body, key, state, tokens, deadline):
     req = request.Request(URL, data=json.dumps(body, ensure_ascii=False).encode(),
                           headers={"Content-Type": "application/json"})
     req.add_unredirected_header("x-goog-api-key", key)
     for attempt in range(3):
-        row = reserve(state, tokens)
+        row = reserve(state, tokens, deadline)
         try:
-            with request.urlopen(req, timeout=30) as response:
+            with request.urlopen(req, timeout=min(30, remaining(deadline))) as response:
                 data = json.load(response)
         except error.HTTPError as exc:
             exc.close()
             if attempt == 2 or not (exc.code == 429 or 500 <= exc.code < 600):
                 raise Unavailable(f"http_{exc.code}") from None
-            time.sleep(2 ** attempt)
+            pause(2 ** attempt, deadline)
             continue
         except (OSError, HTTPException):
+            remaining(deadline)
             raise Unavailable("network_error") from None
         except ValueError:
             raise Unavailable("invalid_response") from None
 
         result = parse_response(data, body["questions"], key)
         actual = result["usage"]["total_input_tokens"]
-        with closing(sqlite3.connect(state, timeout=10)) as db, db:
+        with closing(sqlite3.connect(state, timeout=min(10, remaining(deadline)))) as db, db:
             db.execute("UPDATE attempts SET tokens = ? WHERE rowid = ?", (actual, row))
         return result
 
 
-def append_log(path, entry):
+def append_log(path, entry, deadline):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with os.fdopen(os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600), "a",
                    encoding="utf-8") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        while True:
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                pause(0.01, deadline)
         stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
         stream.flush()
 
@@ -160,8 +201,9 @@ def unavailable(reason):
     return {"status": "unavailable", "reason": reason}
 
 
-def decide(payload):
+def decide(payload, *, max_wait=None):
     start = time.monotonic()
+    deadline = start
     home = Path.home() / ".agents/decision-check"
     state = Path(os.environ.get("DECISION_CHECK_STATE", home / "state.sqlite3")).expanduser()
     log = Path(os.environ.get("DECISION_CHECK_LOG", home / "calls.jsonl")).expanduser()
@@ -170,6 +212,7 @@ def decide(payload):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     purpose = None
     try:
+        deadline = start + wait_budget(max_wait)
         if not isinstance(payload, dict) or not isinstance(payload.get("purpose"), str):
             raise Unavailable("invalid_request")
         purpose = payload["purpose"]
@@ -185,10 +228,12 @@ def decide(payload):
         tokens = estimate(body)
         if tokens > MAX_INPUT:
             raise Unavailable("split_required")
-        key = api_key()
-        result = post(body, key, state, tokens)
+        key = api_key(deadline)
+        result = post(body, key, state, tokens, deadline)
     except Unavailable as exc:
         result = unavailable(str(exc))
+    except sqlite3.OperationalError as exc:
+        result = unavailable("busy" if "locked" in str(exc) else "state_error")
     except (sqlite3.Error, OSError):
         result = unavailable("state_error")
     except (KeyError, ValueError, TypeError, RecursionError):
@@ -203,7 +248,9 @@ def decide(payload):
             "estimated_tokens": tokens, "actual_tokens": result.get("usage", {}).get("total_input_tokens"),
             "elapsed_ms": round(1000 * (time.monotonic() - start)), "answers": logged_answers,
             "reason": result.get("reason"),
-        })
+        }, deadline)
+    except Unavailable as exc:
+        return unavailable(str(exc))
     except (OSError, ValueError):
         return unavailable("log_error")
     return result

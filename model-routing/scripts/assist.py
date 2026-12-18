@@ -4,10 +4,21 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 SCRIPTS = Path(__file__).resolve().parent
+ROUTING_MAX_WAIT = 3
+# Keep these local matches aligned with the limit signals in references/dispatch.md.
+DISPATCH_SIGNALS = (
+    "usage limit", "quota exceeded", "insufficient_quota", "plan limit", "weekly limit",
+    "credits exhausted", "too many requests", "rate_limit_exceeded", "retry-after", "slow down",
+    "invalid api key", "not logged in", "oauth token expired", "model not found", "unknown model",
+    "unsupported model", "invalid model", "timeout", "connection reset", "failing tests",
+    "wrong output", "refusal", "incomplete artifact",
+)
+DISPATCH_STATUS = re.compile(r"\b(?:401|403|429|500|502|503|504)\b")
 FAILURES = {
     "quota": "Account, plan, or model usage allowance exhausted.",
     "rate": "Requests arrive too quickly. A bare 429 counts here.",
@@ -22,7 +33,7 @@ def load_config():
     return json.loads(result.stdout)
 
 
-def ask(payload):
+def ask(payload, *, max_wait=None):
     sys.path.insert(0, str(SCRIPTS.parents[1] / "decision-check/scripts"))
     try:
         from decision_check import decide
@@ -30,7 +41,7 @@ def ask(payload):
         return {"status": "unavailable", "reason": "missing_client"}
     finally:
         sys.path.pop(0)
-    return decide(payload)
+    return decide(payload, max_wait=max_wait)
 
 
 def route_request(config, text, purpose="route"):
@@ -45,7 +56,7 @@ def route_request(config, text, purpose="route"):
     }
     for index, rule in enumerate(config["effort_adjust"]):
         questions[f"effort_{index}"] = {"type": "noul", "instructions": rule["when"]}
-    for index, condition in enumerate(config["assist"]["delegate_when"]):
+    for index, condition in enumerate(config["assist"].get("delegate_when", [])):
         questions[f"delegate_{index}"] = {"type": "noul", "instructions": condition}
     return {"purpose": purpose, "input": text, "questions": questions}
 
@@ -83,14 +94,17 @@ def suggest(config, text, account=None):
     else:
         if account not in config["signals"]:
             return agent("unknown_account")
-        if any(signal.casefold() in text.casefold() for signal in config["signals"][account]):
+        message = text.casefold()
+        if any(signal.casefold() in message for signal in config["signals"][account]):
             return agent("signal")
+        if DISPATCH_STATUS.search(message) or any(signal in message for signal in DISPATCH_SIGNALS):
+            return agent("dispatch")
         field, choices = "failure", FAILURES
         question = {"type": "choice", "instructions": "Classify the error. Quota takes priority over rate.",
                     "criteria": choices}
         payload = {"purpose": "failure", "input": text, "questions": {field: question}}
 
-    result = ask(payload)
+    result = ask(payload, max_wait=ROUTING_MAX_WAIT)
     if result.get("status") == "unavailable":
         return agent(result["reason"])
     answers = result["answers"]

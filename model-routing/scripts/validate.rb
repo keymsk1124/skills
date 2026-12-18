@@ -39,7 +39,7 @@ unless File.exist?(path)
 end
 
 begin
-  root = YAML.safe_load(File.read(path), permitted_classes: [Date], aliases: true)
+  root = YAML.safe_load(File.read(path), permitted_classes: [Date, Time, Symbol], aliases: true)
 rescue Psych::SyntaxError => e
   warn "FAIL: YAML syntax error at line #{e.line}: #{e.problem}"
   exit 1
@@ -402,7 +402,7 @@ if !mapping?(assist)
 elsif root.key?("assist")
   errors << "assist.enabled must be true or false" unless [true, false].include?(assist["enabled"])
   threshold = assist["threshold"]
-  unless threshold.is_a?(Numeric) && threshold.between?(0, 1)
+  unless threshold.is_a?(Numeric) && threshold.finite? && threshold.between?(0, 1)
     errors << "assist.threshold must be a number from 0 to 1"
   end
   conditions = assist["delegate_when"]

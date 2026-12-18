@@ -14,7 +14,7 @@ import sys
 
 import assist
 
-ROUTE = re.compile(r"^\s*(?:[-*+]\s+)?`?route:\s+role=([^\s`]+)", re.MULTILINE)
+ROUTE = re.compile(r"^\s*(?:[-*+]\s+)?`?route:\s+role=([^\s`]+)")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -43,19 +43,36 @@ def pairs(path, roles, since):
                     continue
                 if not prompt or b"route:" not in line:
                     continue
-                timestamp = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
-                if timestamp.astimezone().date() < since:
-                    continue
-                for role in ROUTE.findall(message_text(event)):
-                    if role in roles:
-                        yield {"input": prompt, "role": role}
+                if since is not None:
+                    timestamp = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
+                    if timestamp.astimezone().date() < since:
+                        continue
+                for route in message_text(event).splitlines():
+                    match = ROUTE.match(route)
+                    if match and match[1] in roles and "decided_by=decision" not in route:
+                        yield {"input": prompt, "role": match[1]}
             except (ValueError, AttributeError, KeyError, TypeError):
                 continue
 
 
+def in_worktree(output):
+    """Check both the requested path and the destination of any directory links."""
+    parents = set(output.absolute().parents) | set(output.resolve().parents)
+    for parent in parents:
+        if parent == ROOT:
+            return True
+        try:
+            with os.scandir(parent) as entries:
+                if any(entry.name.casefold() == ".git" for entry in entries):
+                    return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
 def extract(projects, output, roles, since):
-    if not projects.is_dir() or ROOT in output.resolve().parents:
-        raise ValueError("Use an existing history directory and an output outside the checkout.")
+    if not projects.is_dir() or in_worktree(output):
+        raise ValueError("Use an existing history directory and an output outside all Git worktrees.")
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     counts = Counter()
     with os.fdopen(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w",
@@ -89,8 +106,6 @@ def summarize(predictions):
 
 
 def evaluate(config, dataset, limit):
-    if not config["assist"]["enabled"]:
-        return {"status": "unavailable", "reason": "disabled"}
     with dataset.open(encoding="utf-8") as stream:
         rows = [json.loads(line) for line in stream if line.strip()]
     if not rows or limit < 1:
@@ -111,7 +126,7 @@ def main():
     build = sub.add_parser("extract", help="write a new private JSONL file without calling the API")
     build.add_argument("output", type=Path)
     build.add_argument("--projects", type=Path, default=Path.home() / ".claude/projects")
-    build.add_argument("--since", type=date.fromisoformat, default=date(2026, 12, 14))
+    build.add_argument("--since", type=date.fromisoformat, help="first local date (YYYY-MM-DD, default: all dates)")
     run = sub.add_parser("evaluate", help="send sampled inputs to Decision and print aggregates")
     run.add_argument("dataset", type=Path)
     run.add_argument("--limit", type=int, default=300)
@@ -123,7 +138,7 @@ def main():
         else:
             result = evaluate(config, args.dataset, args.limit)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
-        parser.error("Check the routing config, input data, sample size and unused output path outside the checkout.")
+        parser.error("Check config, input, sample size and unused output path outside all Git worktrees.")
     print(json.dumps(result, indent=2))
     return int(result.get("status") == "unavailable")
 

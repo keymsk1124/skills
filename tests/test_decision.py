@@ -41,6 +41,7 @@ class DecisionCheck(unittest.TestCase):
             'HOME': temp.name, 'GEMINI_API_KEY': 'private-key',
             'DECISION_CHECK_STATE': str(self.state), 'DECISION_CHECK_LOG': str(self.log),
             'DECISION_CHECK_IMAGE_TOKENS': '1500',
+            'DECISION_CHECK_MAX_WAIT': '120',
         }))
         self.http = self.enter_mock(patch.object(client.request, 'urlopen'))
         self.keychain = self.enter_mock(patch.object(client.subprocess, 'run'))
@@ -157,6 +158,43 @@ class DecisionCheck(unittest.TestCase):
         self.assertEqual(sum(c.args[0] for c in self.clock.sleep.call_args_list[2:]), 60)
         with closing(sqlite3.connect(self.state)) as db, db:
             self.assertEqual(db.execute('SELECT count(*) FROM attempts').fetchone()[0], 4)
+
+    @patch('sys.platform', 'darwin')
+    def test_keychain_http_and_retries_share_one_budget(self):
+        del os.environ['GEMINI_API_KEY']
+        os.environ['DECISION_CHECK_MAX_WAIT'] = '4'
+
+        def lookup(*args, timeout, **kwargs):
+            self.assertEqual(timeout, 4)
+            self.advance(1)
+            return subprocess.CompletedProcess([], 0, 'private-key')
+
+        def send(req, timeout):
+            self.assertEqual(timeout, 3)
+            self.advance(2.5)
+            raise failure(429)
+
+        self.keychain.side_effect = lookup
+        self.http.side_effect = send
+        self.assertEqual(client.decide(self.payload), {'status': 'unavailable', 'reason': 'busy'})
+        self.http.assert_called_once()
+        self.clock.sleep.assert_not_called()
+
+    def test_budget_covers_retries_and_all_expiring_reservations(self):
+        os.environ['DECISION_CHECK_MAX_WAIT'] = '2'
+        self.http.side_effect = failure(503)
+        self.assertEqual(client.decide(self.payload)['reason'], 'busy')
+        self.assertEqual(self.http.call_count, 2)
+        self.clock.sleep.assert_called_once_with(1)
+        self.clock.sleep.reset_mock()
+        self.advance(60)
+        client.reserve(self.state, 10)
+        self.advance(1)
+        client.reserve(self.state, 44990)
+        self.advance(58)
+        os.environ['DECISION_CHECK_MAX_WAIT'] = '1.5'
+        self.assertEqual(client.decide(self.payload)['reason'], 'busy')
+        self.clock.sleep.assert_not_called()
 
     def test_retry_exhaustion_permanent_and_transport_errors_are_sanitized(self):
         for error, attempts in [(failure(502), 3), (failure(403), 1),

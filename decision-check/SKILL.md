@@ -47,6 +47,7 @@ The client reads `GEMINI_API_KEY` first and then the macOS Keychain generic pass
 
 ## Shared quota and records
 
+- `DECISION_CHECK_MAX_WAIT` sets the time budget in seconds for a call (default 120). Keychain access, quota waits, HTTP attempts and retries share one deadline. If the next wait would exhaust the budget, the client immediately returns `unavailable` with reason `busy`. Live model routing caps this budget at three seconds.
 - The estimate includes the questions, about one token per three ASCII characters, one per other character, and a fixed allowance for formatting. Set `DECISION_CHECK_IMAGE_TOKENS` per image (default 1,500). Compare estimates with `usage.total_input_tokens` to tune this allowance.
 - A call above 40,000 estimated tokens requires splitting. Each HTTP attempt reserves space under a SQLite write lock before sending. The client waits for space within 45,000 tokens and 190 attempts in the last 60 seconds. The 9,500-attempt daily limit resets at [midnight Pacific time](https://aistudio.google.com/docs/rate-limits). A 429 or 5xx gets up to two retries after one and two seconds.
 - Share `~/.agents/decision-check/state.sqlite3` (`DECISION_CHECK_STATE`) across callers. Each reservation holds a timestamp and estimate. The measured count replaces the estimate on success.

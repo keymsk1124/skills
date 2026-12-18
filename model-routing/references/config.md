@@ -226,7 +226,7 @@ assist:
     - "Independent subtasks can run in parallel."
 ```
 
-Omitting this section keeps decisions local. When present, supply all three fields. Set the boolean `enabled` to `true` to use the sibling [decision-check](../../decision-check/SKILL.md) client. `threshold` is an inclusive confidence cutoff from 0 to 1. Start provisionally at 0.90 and calibrate on real requests. Copy the applicable delegation conditions from the project's workflow rules into `delegate_when` as a non-empty list of non-empty strings.
+Omitting this section keeps live routing local. When present, supply all three fields. Set the boolean `enabled` to `true` to use the sibling [decision-check](../../decision-check/SKILL.md) client for live routing. `threshold` is an inclusive confidence cutoff from 0 to 1. Calibrate the provisional 0.90 on real requests before enabling assistance. Copy the applicable delegation conditions from the project's workflow rules into `delegate_when` as a non-empty list of non-empty strings.
 
 `scripts/assist.py` reads validated settings through `ruby scripts/validate.rb --assist-json`. A single request sends the task description, a `choice` built from role IDs and their `when` descriptions, and one `noul` per effort and delegation condition. The instructions spell out role priority because the API sorts option IDs. Reserve `other` for an unmatched task. With assistance enabled, use up to 254 roles and 999 effort and delegation conditions combined.
 
@@ -234,19 +234,20 @@ The script returns the selected role and its confidence `p` when it meets the cu
 
 - `effort_delta` takes the first yes in file order. An unresolved condition before that match yields `null`. All no answers yield zero. Apply the ladder and bounds in `references/policy.md`.
 - `delegate` is true for any confident yes, false for all confident no answers and `null` otherwise.
-- Failure classification uses the same cutoff. Account `signals` are case-insensitive substrings checked locally before any request.
+- Failure classification uses the same cutoff. Check account `signals` as case-insensitive substrings, then the table in `references/dispatch.md`. Only unmatched errors go to Decision.
+- Role selection and failure classification give the client up to three seconds per call. A lower `DECISION_CHECK_MAX_WAIT` takes precedence. On `busy`, the agent decides locally.
 
 ### Evaluate role selection
 
-Run from the skill directory. The first command writes a new owner-only JSONL file outside the checkout. The second sends sampled inputs to the service. Review the data locally and use only approved inputs.
+Run from the skill directory. The first command writes a new owner-only JSONL file outside all Git worktrees. The second sends sampled inputs to the service even with `assist.enabled: false` and uses the client's standard time budget. Review the data locally and use only approved inputs.
 
 ```sh
 dir=$(mktemp -d)
-python3 scripts/route_eval.py extract "$dir/routes.jsonl"
+python3 scripts/route_eval.py extract "$dir/routes.jsonl" --since 2026-12-14
 python3 scripts/route_eval.py evaluate "$dir/routes.jsonl" --limit 300
 ```
 
-`extract` scans `~/.claude/projects/**/*.jsonl` from 2026-12-14 in local time (`--projects`, `--since`). It pairs each assistant route line naming a configured role with up to 1,200 characters of the preceding request or brief. Tool results, internal notifications and thinking blocks are skipped.
+`extract` scans all dates in `~/.claude/projects/**/*.jsonl`. Use `--projects` to choose the history directory and `--since` to set the first local date, as in the example. Each assistant route line naming a configured role is paired with up to 1,200 characters of the preceding request or brief. Historical labels include `decided_by=agent` and older lines without that field. The extractor excludes `decided_by=decision` to keep the model's predictions out of the reference labels. It also skips tool results, internal notifications and thinking blocks.
 
 `evaluate` repeats the routing questions with a reproducible sample. The report gives overall agreement with historical roles, a confusion matrix (rows are historical, columns predicted) and accepted counts and agreement at each cutoff. `other` counts as a mismatch overall and abstains at every cutoff. The candidate is the lowest tested cutoff from 0.50 to 1.00 in steps of 0.05 with at least 20 accepted examples and 90% agreement. A missing candidate means the sample provides insufficient support. Validate a candidate on fresh examples before adopting it.
 

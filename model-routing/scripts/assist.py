@@ -2,11 +2,16 @@
 """Ask Decision about a task or an unmatched failure. Read sanitized text on stdin."""
 
 import argparse
+from datetime import datetime, timezone
+import fcntl
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import time
+import uuid
 
 SCRIPTS = Path(__file__).resolve().parent
 ROUTING_MAX_WAIT = 3
@@ -19,6 +24,8 @@ DISPATCH_SIGNALS = (
     "wrong output", "refusal", "incomplete artifact",
 )
 DISPATCH_STATUS = re.compile(r"\b(?:401|403|429|500|502|503|504)\b")
+RECORD_ID = re.compile(r"[0-9a-f]{32}")
+SHADOW_LOCK_TRIES = 100
 FAILURES = {
     "quota": "Account, plan, or model usage allowance exhausted.",
     "rate": "Requests arrive too quickly. A bare 429 counts here.",
@@ -89,9 +96,89 @@ def agent(reason):
     return {"decided_by": "agent", "reason": reason}
 
 
+def assist_mode(config):
+    """Return off, shadow or on. Without `mode`, `enabled` decides between on and off."""
+    assist = config["assist"]
+    return assist.get("mode") or ("on" if assist["enabled"] else "off")
+
+
+def shadow_path():
+    default = Path.home() / ".agents/model-routing/shadow.jsonl"
+    return Path(os.environ.get("MODEL_ROUTING_SHADOW", default)).expanduser()
+
+
+def append_shadow(entry):
+    """Append one line under an exclusive lock. Start a new line after a torn last line."""
+    path = shadow_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "ab") as stream:
+        for _ in range(SHADOW_LOCK_TRIES):
+            try:
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.01)
+        else:
+            raise OSError("shadow log is locked")
+        os.fchmod(fd, 0o600)
+        size = os.fstat(fd).st_size
+        torn = size > 0 and os.pread(fd, 1, size - 1) != b"\n"
+        stream.write((b"\n" if torn else b"") + json.dumps(entry, ensure_ascii=False).encode() + b"\n")
+
+
+def stamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def logged_answers(payload, answers):
+    """Keep only the value and confidence of each answer, as decision-check logs them."""
+    return {name: {question["type"]: answers[name][question["type"]],
+                   "confidence": answers[name]["confidence"]}
+            for name, question in payload["questions"].items()}
+
+
+def shadow(config, text):
+    """Ask Decision and log its answers without letting them choose the role."""
+    payload = route_request(config, text, "route-shadow")
+    try:
+        result = ask(payload, max_wait=ROUTING_MAX_WAIT)
+        if result.get("status") == "unavailable":
+            decision = {"status": "unavailable", "reason": str(result.get("reason"))}
+        else:
+            decision = {"answers": logged_answers(payload, result["answers"])}
+    except (KeyError, TypeError, AttributeError):
+        decision = {"status": "unavailable", "reason": "invalid_response"}
+    except Exception:  # Observation must never stop routing.
+        decision = {"status": "unavailable", "reason": "error"}
+    entry = {"kind": "suggest", "id": uuid.uuid4().hex, "time": stamp(), "input": text.strip(),
+             "decision": decision}
+    try:
+        append_shadow(entry)
+    except (OSError, ValueError):
+        return {**agent("shadow_log_error"), "assist": "shadow"}
+    return {**agent("shadow"), "assist": "shadow", "record": entry["id"]}
+
+
+def record(config, record_id, role):
+    """Add the role the agent chose to the entry that `route` created."""
+    if not RECORD_ID.fullmatch(record_id) or role not in config["roles"]:
+        return {"recorded": False, "reason": "invalid_request"}
+    try:
+        append_shadow({"kind": "chosen", "id": record_id, "time": stamp(), "role": role})
+    except (OSError, ValueError):
+        return {"recorded": False, "reason": "log_error"}
+    return {"recorded": True}
+
+
 def suggest(config, text, account=None):
-    if not config["assist"]["enabled"] or not text.strip():
-        return agent("disabled" if text.strip() else "empty_input")
+    mode = assist_mode(config)
+    if not text.strip():
+        return agent("empty_input")
+    if mode == "shadow" and account is None:
+        return shadow(config, text)
+    if mode != "on":
+        return agent("disabled")
     if account is None:
         field, choices = "role", config["roles"]
         payload = route_request(config, text)
@@ -127,11 +214,17 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("route")
     sub.add_parser("failure").add_argument("account")
+    chosen = sub.add_parser("record", help="log the role chosen after a shadow route")
+    chosen.add_argument("record")
+    chosen.add_argument("role")
     args = parser.parse_args()
     try:
-        result = suggest(load_config(), sys.stdin.read(), getattr(args, "account", None))
+        if args.command == "record":
+            result = record(load_config(), args.record, args.role)
+        else:
+            result = suggest(load_config(), sys.stdin.read(), getattr(args, "account", None))
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
-        result = agent("unavailable")
+        result = {"recorded": False, "reason": "unavailable"} if args.command == "record" else agent("unavailable")
     print(json.dumps(result))
 
 

@@ -17,6 +17,7 @@ KINDS = %w[native cli subagent_oar manual].freeze
 SELECTS = %w[first all cross_vendor].freeze
 VENDOR_FILTERS = %w[any different_from_author].freeze
 ON_LIMIT = %w[fallback stop].freeze
+ASSIST_MODES = %w[off shadow on].freeze
 
 errors = []
 warnings = []
@@ -31,6 +32,13 @@ end
 
 def list?(value)
   value.is_a?(Array)
+end
+
+# Resolve assist.mode, falling back to assist.enabled when mode is absent.
+# YAML 1.1 reads an unquoted off or on as a boolean; map it back to the word.
+def assist_mode(assist)
+  mode = assist.fetch("mode") { assist["enabled"] ? "on" : "off" }
+  { false => "off", true => "on" }.fetch(mode, mode)
 end
 
 unless File.exist?(path)
@@ -401,6 +409,14 @@ if !mapping?(assist)
   errors << "assist must be a mapping"
 elsif root.key?("assist")
   errors << "assist.enabled must be true or false" unless [true, false].include?(assist["enabled"])
+  if assist.key?("mode")
+    mode = assist_mode(assist)
+    if !ASSIST_MODES.include?(mode)
+      errors << "assist.mode must be one of #{ASSIST_MODES.join(', ')}"
+    elsif [true, false].include?(assist["enabled"]) && assist["enabled"] != (mode == "on")
+      errors << "assist.enabled must be #{mode == 'on'} when assist.mode is #{mode}"
+    end
+  end
   threshold = assist["threshold"]
   unless threshold.is_a?(Numeric) && threshold.finite? && threshold.between?(0, 1)
     errors << "assist.threshold must be a number from 0 to 1"
@@ -420,7 +436,7 @@ end
 if errors.empty?
   if assist_json
     puts JSON.generate(
-      assist: assist,
+      assist: assist.merge("mode" => assist_mode(assist)),
       roles: roles.to_h { |role| [role["id"], role["when"]] },
       effort_adjust: allocation.fetch("effort_adjust", []),
       signals: accounts.transform_values { |account| account.fetch("signals", []).map(&:to_s) }

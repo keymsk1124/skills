@@ -312,7 +312,11 @@ allocation:
       delta: -1
 
 assist:
+  # off: keep routing local. shadow: send each task description to Decision and
+  # log its answers beside the role you choose; the agent still decides. on:
+  # use Decision's role. `enabled` is true exactly when `mode` is on.
   enabled: false
+  mode: off
   threshold: 0.90
   delegate_when:
     - "The task benefits from an independent review."

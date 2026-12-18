@@ -15,7 +15,7 @@
 | `targets` | はい | エージェント + モデル + Effort の名前付き割当。 |
 | `policies` | はい | 上限に達したときの動作。 |
 | `roles` | はい | 順序付きのタスク分類と割当。 |
-| `assist` | いいえ | Decision による判定の有効化、確信度のしきい値、委任条件。 |
+| `assist` | いいえ | Decision による判定の動かし方、確信度のしきい値、委任条件。 |
 | `allocation` | いいえ | Effort の下限、上限、調整ルール。 |
 
 ## `defaults`
@@ -220,22 +220,53 @@ allocation:
 ```yaml
 assist:
   enabled: false
+  mode: off
   threshold: 0.90
   delegate_when:
     - "独立したレビューが有効な作業。"
     - "互いに独立した作業を並行して進められる。"
 ```
 
-この節を省くと通常の経路選択は手元で行う。節を書く場合は3項目すべてを指定する。真偽値 `enabled` を `true` にすると、通常の経路選択に同じ親ディレクトリにある [decision-check](../../decision-check/SKILL.ja.md) を使う。`threshold` は0〜1の数値で、確信度がこの値以上なら採用する。有効にする前に、暫定値0.90を実際の依頼で調整する。`delegate_when` にはプロジェクトの作業規則にある委任条件を1件以上、空でない文字列のリストで写す。
+この節を省くと経路選択は手元で行う。節を書く場合は `enabled`、`threshold`、`delegate_when` を指定し、`mode` は省略できる。`mode` は、同じ親ディレクトリにある [decision-check](../../decision-check/SKILL.ja.md) を経路選択にどう使うかを決める。
 
-`scripts/assist.py` は `ruby scripts/validate.rb --assist-json` で検証済みの設定を読む。作業の説明とともに、役割の ID と `when` から作った `choice` 1問、Effort の調整条件と委任条件それぞれに対応する `noul` を1回で送る。API が選択肢の ID を並べ替えるため、役割の優先順位を問いの本文に書く。`assist` 節がある場合は `enabled: false` でも、該当なしを表す `other` を予約し、役割を254件まで、Effort の調整条件と委任条件を合わせて999件までとする。
+| `mode` | `enabled` | 動き |
+|---|---|---|
+| `off` | `false` | 経路選択を手元で行う。 |
+| `shadow` | `false` | 作業ごとに説明を Decision に送るが、役割・Effort・委任はエージェントが自分で決める。スクリプトは Decision の答えを、選んだ役割と並べて記録する。 |
+| `on` | `true` | 以下のとおり、Decision の役割、Effort の調整値、委任の答えを使う。 |
 
-しきい値を満たせば役割とその確信度 `p` を返す。役割の確信度不足、`other`、応答を取得できない場合は `decided_by=agent` を返す。各条件は確信度を満たし `noul > 0.5` なら「はい」、`noul < 0.5` なら「いいえ」、同点か確信度不足なら未確定とする。
+`enabled` は、Decision の答えが役割を決めるときだけ `true` にする。`mode` があるとき、これ以外の `enabled` はvalidatorがエラーにする。`mode` がなければ `enabled` だけで `on` と `off` を選ぶ。YAML は引用符のない `off` と `on` を真偽値として読む。validatorはそれを単語に戻すので、引用符は付けても付けなくてもよい。失敗の分類（`assist.py failure`）は `on` のときだけ動く。
+
+`threshold` は0〜1の数値で、確信度がこの値以上なら採用する。`mode: on` にする前に、暫定値0.90を実際の依頼で調整する。`delegate_when` にはプロジェクトの作業規則にある委任条件を1件以上、空でない文字列のリストで写す。
+
+`scripts/assist.py` は `ruby scripts/validate.rb --assist-json` で検証済みの設定（解決した `mode` を含む）を読む。作業の説明とともに、役割の ID と `when` から作った `choice` 1問、Effort の調整条件と委任条件それぞれに対応する `noul` を1回で送る。API が選択肢の ID を並べ替えるため、役割の優先順位を問いの本文に書く。`assist` 節がある場合は `mode: off` でも、該当なしを表す `other` を予約し、役割を254件まで、Effort の調整条件と委任条件を合わせて999件までとする。
+
+`on` では、しきい値を満たせば役割とその確信度 `p` を返す。役割の確信度不足、`other`、応答を取得できない場合は `decided_by=agent` を返す。各条件は確信度を満たし `noul > 0.5` なら「はい」、`noul < 0.5` なら「いいえ」、同点か確信度不足なら未確定とする。
 
 - `effort_delta` はファイル順で最初の「はい」を使う。先に未確定の条件があれば `null`、すべて「いいえ」なら0を返す。`references/policy.md` の段階と上下限に従う。
 - `delegate` は「はい」が1つでもあれば真、すべて「いいえ」なら偽、それ以外は `null` になる。
 - 失敗の分類にも同じしきい値を使う。アカウントの `signals` を大文字と小文字を区別せず部分一致で確認し、次に `references/dispatch.md` の判定表を確認する。どちらにも一致しない場合だけ Decision に送る。
-- 役割選択と失敗の分類では、待ち時間の目安を3秒とする。`DECISION_CHECK_MAX_WAIT` がさらに短い場合はその値を優先する。HTTP のタイムアウトはソケット操作ごとに適用するため、呼び出し全体では設定値を超えることがある。`busy` ならエージェントが手元で判定する。
+- 役割選択、`shadow` の記録、失敗の分類では、待ち時間の目安を3秒とする。`DECISION_CHECK_MAX_WAIT` がさらに短い場合はその値を優先する。HTTP のタイムアウトはソケット操作ごとに適用するため、呼び出し全体では設定値を超えることがある。`busy` ならエージェントが手元で判定する。
+
+### `shadow` の実行を記録する
+
+`shadow` では、`assist.py route` が `on` と同じ問いを送り（呼び出し記録の `purpose` は `route-shadow`）、`{"decided_by": "agent", "reason": "shadow", "assist": "shadow", "record": "<id>"}` を出力する。出力に `role`、`effort_delta`、`delegate` は入らない。エージェントはいつもどおり役割を決め、設定済みの役割 ID（`other` 以外）を付けて `assist.py record <id> <role>` を実行する。`record` は `{"recorded": true}` を出力する。
+
+どちらのコマンドも経路選択を止めない。Decision が使えない場合、時間切れの場合、想定外の形で答えた場合は、その理由を記録に残す。記録を書けない場合、`route` は `record` なしで `"reason": "shadow_log_error"` を出力し、`record` は `{"recorded": false, "reason": "log_error"}` を出力する。`route` が発行していない `<id>` や、設定にない役割は `{"recorded": false, "reason": "invalid_request"}` を返す。
+
+記録は `~/.agents/model-routing/shadow.jsonl`（`MODEL_ROUTING_SHADOW` で上書き）に置く。decision-check の状態と同じ `~/.agents` の下で、どのリポジトリの外でもある。スクリプトはディレクトリを 0700、ファイルを 0600 の権限で作る。作業の説明は個人の内容なので、入力を残さない decision-check の `calls.jsonl` とは別のファイルにする。不要になったら削除する。
+
+各行は排他ロックのもとで追記する JSON オブジェクトである。1回の実行で、`id` で結ばれた2行を書く。
+
+```json
+{"kind": "suggest", "id": "<id>", "time": "<UTC>", "input": "<作業の説明>", "decision": {"answers": {"role": {"choice": "review", "confidence": 0.93}, "effort_0": {"noul": 0.1, "confidence": 0.9}, "delegate_0": {"noul": 0.7, "confidence": 0.8}}}}
+{"kind": "chosen", "id": "<id>", "time": "<UTC>", "role": "review"}
+```
+
+- Decision が使える答えを返さなかったとき、`decision` は `{"status": "unavailable", "reason": "<コード>"}` になる。理由は decision-check のコード（たとえば `busy`、`missing_key`）、`invalid_response`、`error` のいずれか。
+- スクリプトは各答えの値と確信度だけを残す。`effort_<i>` と `delegate_<i>` は、呼び出し時の設定での条件の位置に対応する。
+- 同じ `id` の `chosen` 行が複数あれば、後の行が前の行に代わる。最後の行が途中で切れていても、次の記録は新しい行から始まる。
+- `route` が `assist` を出力したときは `route:` 行に `assist=shadow` を付ける。履歴のどの経路が記録に対応するかが分かる。`references/policy.md` を参照する。
 
 ### 役割選択を評価する
 
@@ -250,7 +281,7 @@ python3 scripts/route_eval.py extract "$dir/routes.jsonl" --since 2026-12-14
 
 入力には経路の行と同じ本文にあるアシスタントの説明を使う。委任時は `delegate_task`、`t3_thread_launch`、`Agent` のタイトルと指示書の冒頭を優先する。同じターン内で委任の経路と呼び出しの数が一致するときは、途中にツール結果があっても順番に対応付ける。対応があいまいな場合や指示書が短すぎる場合はアシスタントの本文を使う。経路の行と通知の見出しを取り除き、冒頭の3文まで（最大600文字）を取り出す。40文字以上の説明を残す。利用者の発言、ツール結果、思考ブロックは入力から除く。
 
-ファイルを手元で確認する。同じ説明が繰り返し出てくるときは役割との対応を確かめる。非公開の情報を取り除き、送信が認められた例だけを残す。次の2つのコマンドは `assist.enabled: false` でも標本をサービスに送り、クライアントの通常の待ち時間を使う。
+ファイルを手元で確認する。同じ説明が繰り返し出てくるときは役割との対応を確かめる。非公開の情報を取り除き、送信が認められた例だけを残す。次の2つのコマンドは `assist.mode` にかかわらず標本をサービスに送り、クライアントの通常の待ち時間を使う。
 
 ```sh
 python3 scripts/route_eval.py evaluate "$dir/routes.jsonl" --limit 300
@@ -260,6 +291,17 @@ python3 scripts/route_eval.py evaluate "$dir/routes.jsonl" --limit 300 --no-othe
 `evaluate` はファイルと件数が同じなら同じ標本を使う。既定では通常の経路選択と同じ問いを送る。`--no-other` を付けると設定済みの役割（2件以上）だけを選択肢にする。どちらも `other` を予約し、設定や正解にこの役割がある場合はエラーを返す。
 
 評価結果には、過去の役割との全体の一致率、混同表（行が過去の役割、列が予測）、しきい値ごとの採用数と一致率を出す。`other` は全体では不一致に数え、各しきい値では採用から外す。0.50〜1.00を0.05刻みで調べ、採用が20件以上で一致率90%以上になる最小の値を候補にする。候補が出なければ十分な裏付けが得られていない。採用前に別の作業例で確かめる。
+
+### `shadow` の記録を評価する
+
+```sh
+python3 scripts/route_eval.py evaluate --shadow
+python3 scripts/route_eval.py evaluate --shadow path/to/shadow.jsonl
+```
+
+`evaluate --shadow` は、各 `suggest` 行を対応する `chosen` 行と結び、Decision の役割とエージェントが選んだ役割を比べる。サービスは呼ばない。パスを省くと既定の記録を読む。記録に実際の問いへの答え（`other` を含む）が残っているので、`--limit` と `--no-other` は受け付けない。
+
+評価結果には、標本の評価と同じ集計（全体の一致率、混同表（行が選んだ役割、列が Decision の役割）、しきい値ごとの採用数と一致率、しきい値の候補）を出す。加えて `records`（記録の件数）、`unavailable`（Decision が使える役割を返さなかった件数）、`unrecorded`（選んだ役割がない、または `other` の件数）、`orphans`（`suggest` 行のない `chosen` 行の件数）を出す。空行、途中で切れた行、形式の違う行は読み飛ばす。結果は件数だけで、作業の説明は含めない。
 
 ## 検証ルール
 
@@ -275,6 +317,7 @@ validator が次を検査する。エラーは直し、警告は確認する。
 - `defaults.role` が存在し、`defaults.max_hops` が0以上の整数。
 - `defaults.cooldown`、`defaults.rate_cooldown`、`defaults.fallback_forms`、`defaults.confirm_cross_form` の型が正しい。列挙された形態は `subscription`、`api`、`local` のいずれか。ポリシーの `fallback_forms` も同じ。
 - Effort の下限が上限以下で、差分が整数。
+- `assist.enabled` は真偽値。`assist.mode` がある場合は `off`・`shadow`・`on` のいずれかで、`assist.enabled` は `on` のときだけ `true`。
 
 ## 秘密情報
 

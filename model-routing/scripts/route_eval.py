@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract private route examples locally or evaluate an explicit sample."""
+"""Extract private route examples locally, evaluate an explicit sample or summarize the shadow log."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -151,6 +151,46 @@ def summarize(predictions):
             "confusion": matrix, "accepted_by_threshold": by_threshold, "candidate": candidate}
 
 
+def shadow_entries(path):
+    """Yield the well-formed entries of a shadow log. Skip blank, torn and foreign lines."""
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("kind") in ("suggest", "chosen") \
+                    and isinstance(entry.get("id"), str):
+                yield entry
+
+
+def evaluate_shadow(path):
+    """Compare Decision's recorded role with the role the agent chose. Never call the service."""
+    suggested, chosen = {}, {}
+    for entry in shadow_entries(path):
+        if entry["kind"] == "suggest":
+            suggested[entry["id"]] = entry
+        elif isinstance(entry.get("role"), str) and entry["role"] != "other":
+            chosen[entry["id"]] = entry["role"]  # The last choice for an id wins.
+    predictions = []
+    unavailable = unrecorded = 0
+    for rid, entry in suggested.items():
+        if rid not in chosen:
+            unrecorded += 1
+            continue
+        try:
+            answer = entry["decision"]["answers"]["role"]
+            choice, confidence = answer["choice"], answer["confidence"]
+            if not isinstance(choice, str) or not 0 <= confidence <= 1:
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            unavailable += 1
+            continue
+        predictions.append((chosen[rid], choice, confidence))
+    return {"records": len(suggested), "unavailable": unavailable, "unrecorded": unrecorded,
+            "orphans": len(chosen.keys() - suggested.keys()), **summarize(predictions)}
+
+
 def evaluate(config, dataset, limit, *, include_other=True):
     roles = config["roles"]
     if "other" in roles or not 2 <= len(roles) + include_other <= 255:
@@ -179,19 +219,32 @@ def main():
     build.add_argument("output", type=Path)
     build.add_argument("--projects", type=Path, default=Path.home() / ".claude/projects")
     build.add_argument("--since", type=date.fromisoformat, help="first local date (YYYY-MM-DD, default: all dates)")
-    run = sub.add_parser("evaluate", help="send sampled inputs to Decision and print aggregates")
-    run.add_argument("dataset", type=Path)
-    run.add_argument("--limit", type=int, default=300)
+    run = sub.add_parser("evaluate", help="print aggregates from sampled inputs or from the shadow log")
+    run.add_argument("dataset", type=Path, nargs="?",
+                     help="JSONL examples to send to Decision; with --shadow, the shadow log (default: the log's own path)")
+    run.add_argument("--shadow", action="store_true",
+                     help="compare the roles recorded by shadow routing without calling Decision")
+    run.add_argument("--limit", type=int)
     run.add_argument("--no-other", action="store_true", help="choose only among configured roles")
     args = parser.parse_args()
+    shadow = args.command == "evaluate" and args.shadow
+    if shadow and (args.limit is not None or args.no_other):
+        parser.error("--shadow reads recorded answers and takes neither --limit nor --no-other.")
+    if args.command == "evaluate" and not shadow and args.dataset is None:
+        parser.error("Pass a dataset or use --shadow.")
     try:
-        config = assist.load_config()
-        if args.command == "extract":
-            result = extract(args.projects, args.output, config["roles"], args.since)
+        if shadow:
+            result = evaluate_shadow(args.dataset or assist.shadow_path())
         else:
-            result = evaluate(config, args.dataset, args.limit, include_other=not args.no_other)
+            config = assist.load_config()
+            if args.command == "extract":
+                result = extract(args.projects, args.output, config["roles"], args.since)
+            else:
+                result = evaluate(config, args.dataset, 300 if args.limit is None else args.limit,
+                                 include_other=not args.no_other)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
-        parser.error("Check config, input, sample size and unused output path outside all Git worktrees.")
+        parser.error("Check config, input, sample size and unused output path outside all Git worktrees,"
+                     " or the shadow log path.")
     print(json.dumps(result, indent=2))
     return int(result.get("status") == "unavailable")
 

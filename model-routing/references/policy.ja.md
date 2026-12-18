@@ -194,7 +194,13 @@ effective = highest level in model.efforts <= effective
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=decision p=0.91
 ```
 
-直接実行と委任のどちらでも、役割の決定元を示す。Decision の判定を採用したら `decided_by=decision p=<役割の確信度>`、自分で決めたら `decided_by=agent` を付ける。作成者からの独立を求める役割では、作成者と水準を足す。
+直接実行と委任のどちらでも、役割の決定元を示す。Decision の判定を採用したら `decided_by=decision p=<役割の確信度>`、自分で決めたら `decided_by=agent` を付ける。`shadow` では役割を常に自分で決めるので、`assist.py route` が `assist` を返したときは `decided_by=agent` の後ろに `assist=shadow` を付ける。
+
+```
+route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=agent assist=shadow
+```
+
+作成者からの独立を求める役割では、作成者と水準を足す。
 
 ```
 route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent

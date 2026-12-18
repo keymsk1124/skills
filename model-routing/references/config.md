@@ -15,7 +15,7 @@
 | `targets` | yes | Named agent + model + effort assignments. |
 | `policies` | yes | What to do when a limit is hit. |
 | `roles` | yes | Ordered task classification and assignment. |
-| `assist` | no | Decision assistance, confidence threshold and delegation conditions. |
+| `assist` | no | Decision assistance mode, confidence threshold and delegation conditions. |
 | `allocation` | no | Effort floor, ceiling, and adjustment rules. |
 
 ## `defaults`
@@ -220,22 +220,53 @@ The common ladder is `minimal < low < medium < high < xhigh < max < ultra`. A mo
 ```yaml
 assist:
   enabled: false
+  mode: off
   threshold: 0.90
   delegate_when:
     - "The task benefits from an independent review."
     - "Independent subtasks can run in parallel."
 ```
 
-Omitting this section keeps live routing local. When present, supply all three fields. Set the boolean `enabled` to `true` to use the sibling [decision-check](../../decision-check/SKILL.md) client for live routing. `threshold` is an inclusive confidence cutoff from 0 to 1. Calibrate the provisional 0.90 on real requests before enabling assistance. Copy the applicable delegation conditions from the project's workflow rules into `delegate_when` as a non-empty list of non-empty strings.
+Omitting this section keeps routing local. When present, supply `enabled`, `threshold` and `delegate_when`; `mode` is optional. `mode` sets how the sibling [decision-check](../../decision-check/SKILL.md) client takes part in routing:
 
-`scripts/assist.py` reads validated settings through `ruby scripts/validate.rb --assist-json`. A single request sends the task description, a `choice` built from role IDs and their `when` descriptions, and one `noul` per effort and delegation condition. The instructions spell out role priority because the API sorts option IDs. Whenever the config includes `assist`, even with `enabled: false`, reserve `other` for an unmatched task and use up to 254 roles and 999 effort and delegation conditions combined.
+| `mode` | `enabled` | Behavior |
+|---|---|---|
+| `off` | `false` | Routing stays local. |
+| `shadow` | `false` | The agent sends each task description to Decision and still chooses the role, effort and delegation itself. The script logs Decision's answers beside the chosen role. |
+| `on` | `true` | The agent uses the role, effort delta and delegation answer from Decision, as described below. |
 
-The script returns the selected role and its confidence `p` when it meets the cutoff. An uncertain role, `other` or an unavailable response returns `decided_by=agent`. For each condition, a confident yes has `noul > 0.5`, a confident no has `noul < 0.5`, and a tie or low confidence leaves it unresolved.
+`enabled` is `true` exactly when Decision's answer chooses the role. With `mode`, the validator rejects any other `enabled` value. Without `mode`, `enabled` alone selects `on` or `off`. YAML reads an unquoted `off` or `on` as a boolean; the validator reads it back as the word, so quoting is optional. Failure classification (`assist.py failure`) runs only in `on`.
+
+`threshold` is an inclusive confidence cutoff from 0 to 1. Calibrate the provisional 0.90 on real requests before setting `mode: on`. Copy the applicable delegation conditions from the project's workflow rules into `delegate_when` as a non-empty list of non-empty strings.
+
+`scripts/assist.py` reads validated settings through `ruby scripts/validate.rb --assist-json`, which reports the resolved `mode`. A single request sends the task description, a `choice` built from role IDs and their `when` descriptions, and one `noul` per effort and delegation condition. The instructions spell out role priority because the API sorts option IDs. Whenever the config includes `assist`, even with `mode: off`, reserve `other` for an unmatched task and use up to 254 roles and 999 effort and delegation conditions combined.
+
+In `on`, the script returns the selected role and its confidence `p` when it meets the cutoff. An uncertain role, `other` or an unavailable response returns `decided_by=agent`. For each condition, a confident yes has `noul > 0.5`, a confident no has `noul < 0.5`, and a tie or low confidence leaves it unresolved.
 
 - `effort_delta` takes the first yes in file order. An unresolved condition before that match yields `null`. All no answers yield zero. Apply the ladder and bounds in `references/policy.md`.
 - `delegate` is true for any confident yes, false for all confident no answers and `null` otherwise.
 - Failure classification uses the same cutoff. Check account `signals` as case-insensitive substrings, then the table in `references/dispatch.md`. Only unmatched errors go to Decision.
-- Role selection and failure classification set a three-second wait budget. A lower `DECISION_CHECK_MAX_WAIT` takes precedence. The HTTP timeout applies to individual socket operations, so a call can take longer. On `busy`, the agent decides locally.
+- Role selection, shadow recording and failure classification set a three-second wait budget. A lower `DECISION_CHECK_MAX_WAIT` takes precedence. The HTTP timeout applies to individual socket operations, so a call can take longer. On `busy`, the agent decides locally.
+
+### Record shadow runs
+
+In `shadow`, `assist.py route` sends the same request as `on` (the call log's `purpose` is `route-shadow`) and prints `{"decided_by": "agent", "reason": "shadow", "assist": "shadow", "record": "<id>"}`. The output never carries `role`, `effort_delta` or `delegate`. The agent chooses the role as usual, then runs `assist.py record <id> <role>` with a configured role ID other than `other`. `record` prints `{"recorded": true}`.
+
+Neither command stops routing. When Decision is unavailable, times out or answers in an unexpected shape, the entry carries its reason. When the log cannot be written, `route` prints `"reason": "shadow_log_error"` without `record`, and `record` prints `{"recorded": false, "reason": "log_error"}`. An `<id>` that `route` did not issue or a role that is not configured returns `{"recorded": false, "reason": "invalid_request"}`.
+
+The log is `~/.agents/model-routing/shadow.jsonl` (`MODEL_ROUTING_SHADOW` overrides it), under the same `~/.agents` tree as the decision-check state and outside every repository. The script creates the directory with mode 0700 and the file with mode 0600. It holds task descriptions, which are personal, so it is separate from decision-check's `calls.jsonl`, which keeps no input. Delete the file once the evaluation is finished.
+
+Each line is a JSON object appended under an exclusive lock. One run writes two lines tied by `id`:
+
+```json
+{"kind": "suggest", "id": "<id>", "time": "<UTC>", "input": "<task description>", "decision": {"answers": {"role": {"choice": "review", "confidence": 0.93}, "effort_0": {"noul": 0.1, "confidence": 0.9}, "delegate_0": {"noul": 0.7, "confidence": 0.8}}}}
+{"kind": "chosen", "id": "<id>", "time": "<UTC>", "role": "review"}
+```
+
+- `decision` is `{"status": "unavailable", "reason": "<code>"}` when Decision returned no usable answers. The reason is a decision-check code (for example `busy` or `missing_key`), `invalid_response` or `error`.
+- The script keeps each answer's value and confidence only. `effort_<i>` and `delegate_<i>` follow the position of the condition in the config at the time of the call.
+- A later `chosen` line for the same `id` replaces the earlier one. A new line starts after a torn last line.
+- The `route:` line carries `assist=shadow` when `route` printed `assist`, so the history shows which routes belong to the log. See `references/policy.md`.
 
 ### Evaluate role selection
 
@@ -250,7 +281,7 @@ python3 scripts/route_eval.py extract "$dir/routes.jsonl" --since 2026-12-14
 
 The input comes from the assistant's text around the route line. For delegated work, the extractor prefers the title and opening of the brief from `delegate_task`, `t3_thread_launch` or `Agent`. It pairs calls and delegated routes in order when their counts match within a turn, including across tool results. It uses the assistant text when the pairing is unclear or the brief is too short. It removes route lines and notification headers and takes up to three sentences (600 characters). It keeps descriptions of at least 40 characters. User messages, tool results and thinking blocks stay out of the input.
 
-Review the file locally. Check repeated descriptions against their roles, remove private details and keep only approved examples. Both commands below send data to the service even with `assist.enabled: false` and use the client's standard wait budget.
+Review the file locally. Check repeated descriptions against their roles, remove private details and keep only approved examples. Both commands below send data to the service whatever `assist.mode` is and use the client's standard wait budget.
 
 ```sh
 python3 scripts/route_eval.py evaluate "$dir/routes.jsonl" --limit 300
@@ -260,6 +291,17 @@ python3 scripts/route_eval.py evaluate "$dir/routes.jsonl" --limit 300 --no-othe
 `evaluate` uses the same sample for the same file and limit. By default it asks the live routing questions. With `--no-other` it restricts the choice to the configured roles (at least two). Both modes reserve `other` and reject it as a configured role or reference label.
 
 The report gives overall agreement with historical roles, a confusion matrix (rows are historical, columns predicted) and accepted counts and agreement at each cutoff. `other` counts as a mismatch overall and abstains at every cutoff. The candidate is the lowest tested cutoff from 0.50 to 1.00 in steps of 0.05 with at least 20 accepted examples and 90% agreement. A missing candidate means the sample provides insufficient support. Validate a candidate on fresh examples before adopting it.
+
+### Evaluate shadow records
+
+```sh
+python3 scripts/route_eval.py evaluate --shadow
+python3 scripts/route_eval.py evaluate --shadow path/to/shadow.jsonl
+```
+
+`evaluate --shadow` joins each `suggest` line with its `chosen` line, compares Decision's role with the role the agent chose and never calls the service. Without a path it reads the default log. It takes neither `--limit` nor `--no-other`, because the records already hold the answer to the live question, `other` included.
+
+The report has the same aggregates as the sampled evaluation: overall agreement, the confusion matrix (rows are the chosen roles, columns Decision's), accepted counts and agreement at each cutoff, and the candidate cutoff. It adds `records` (entries), `unavailable` (Decision gave no usable role), `unrecorded` (no chosen role, or `other`) and `orphans` (`chosen` lines without a `suggest` line). Blank, torn and unrecognized lines are skipped. The report holds counts only, never task text.
 
 ## Validation rules
 
@@ -275,6 +317,7 @@ The validator checks these. Fix errors; review warnings.
 - `defaults.role` exists; `defaults.max_hops` is a non-negative integer.
 - `defaults.cooldown`, `defaults.rate_cooldown`, `defaults.fallback_forms`, and `defaults.confirm_cross_form` have the right types when present. Every listed fallback form is `subscription`, `api`, or `local`; a policy's `fallback_forms` follows the same rule.
 - Allocation floor ≤ ceiling; deltas are integers.
+- `assist.enabled` is a boolean. `assist.mode`, when present, is `off`, `shadow` or `on`, and `assist.enabled` is `true` exactly when it is `on`.
 
 ## Secrets
 

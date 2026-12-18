@@ -276,6 +276,87 @@ class ModelRouting(unittest.TestCase):
         self.assertIn('429', projected['signals']['openai-sub'])
         self.assertEqual(projected['effort_adjust'][0]['delta'], 1)
 
+    def test_assist_mode_must_agree_with_enabled_and_is_projected_resolved(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.assertIn('  enabled: false\n  mode: off\n', example)
+        cases = [('false', 'off', 'off'), ('false', '"off"', 'off'), ('false', 'shadow', 'shadow'),
+                 ('true', 'on', 'on'), ('true', '"on"', 'on'),
+                 ('false', None, 'off'), ('true', None, 'on')]
+        for enabled, mode, resolved in cases:
+            with self.subTest(enabled=enabled, mode=mode):
+                text = f'  enabled: {enabled}\n' + (f'  mode: {mode}\n' if mode else '')
+                self.config.write_text(example.replace('  enabled: false\n  mode: off\n', text))
+                self.validate()
+                self.assertEqual(json.loads(self.validate('--assist-json').stdout)['assist']['mode'], resolved)
+        for enabled, mode, message in [('true', 'shadow', 'assist.enabled must be false'),
+                                       ('false', 'on', 'assist.enabled must be true'),
+                                       ('true', 'off', 'assist.enabled must be false'),
+                                       ('false', 'review', 'assist.mode must be one of off, shadow, on'),
+                                       ('false', '"yes"', 'assist.mode must be one of'),
+                                       ('false', '[shadow]', 'assist.mode must be one of')]:
+            with self.subTest(enabled=enabled, mode=mode):
+                self.config.write_text(example.replace('  enabled: false\n  mode: off\n',
+                                                       f'  enabled: {enabled}\n  mode: {mode}\n'))
+                self.assertIn(message, self.validate(code=1).stdout)
+        self.config.write_text(example.split('\nassist:')[0])
+        self.assertEqual(json.loads(self.validate('--assist-json').stdout)['assist']['mode'], 'off')
+
+    def test_shadow_run_records_the_description_apart_from_the_decision_log(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.config.write_text(example.replace('  mode: off\n', '  mode: shadow\n'))
+        home = Path(self.env['HOME'])
+        self.env.update(GEMINI_API_KEY='private-key', DECISION_CHECK_LOG=str(home / 'calls.jsonl'),
+                        DECISION_CHECK_STATE=str(self.state))
+        script = ROUTING / 'scripts/assist.py'
+        program = """
+import io, json, runpy, sys
+from unittest.mock import patch
+def reply(req, timeout):
+    answers = {}
+    for name, question in json.loads(req.data)['questions'].items():
+        kind = question['type']
+        answers[name] = {'type': kind, kind: 'review' if kind == 'choice' else 0.2, 'confidence': 0.95}
+    return io.BytesIO(json.dumps({'answers': answers, 'usage': {'total_input_tokens': 99}}).encode())
+sys.argv = [sys.argv[1], 'route']
+with patch('urllib.request.urlopen', reply), patch('sys.stdin', io.StringIO('private-description\\n')):
+    runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        route = json.loads(self.invoke(sys.executable, '-c', program, script).stdout)
+        self.assertEqual({k: v for k, v in route.items() if k != 'record'},
+                         {'decided_by': 'agent', 'reason': 'shadow', 'assist': 'shadow'})
+        log = home / '.agents/model-routing/shadow.jsonl'
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(log.parent.stat().st_mode & 0o777, 0o700)
+        self.assertNotIn('private-description', (home / 'calls.jsonl').read_text())
+        self.assertIn('"route-shadow"', (home / 'calls.jsonl').read_text())
+        result = self.invoke(sys.executable, script, 'record', route['record'], 'implementation')
+        self.assertEqual(json.loads(result.stdout), {'recorded': True})
+        failed = self.invoke(sys.executable, script, 'record', route['record'], 'not-a-role')
+        self.assertEqual(json.loads(failed.stdout), {'recorded': False, 'reason': 'invalid_request'})
+        suggested, chosen = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(suggested['input'], 'private-description')
+        self.assertEqual(suggested['decision']['answers']['role'], {'choice': 'review', 'confidence': 0.95})
+        self.assertEqual((chosen['id'], chosen['role']), (route['record'], 'implementation'))
+        report = self.invoke(sys.executable, ROUTING / 'scripts/route_eval.py', 'evaluate', '--shadow')
+        self.assertEqual({k: json.loads(report.stdout)[k] for k in ('records', 'count', 'agreement')},
+                         {'records': 1, 'count': 1, 'agreement': 0})
+        self.assertNotIn('private-description', report.stdout)
+
+    def test_shadow_evaluation_cli_arguments(self):
+        script = ROUTING / 'scripts/route_eval.py'
+        log = self.state.parent / 'shadow.jsonl'
+        log.write_text(json.dumps({'kind': 'suggest', 'id': 'a', 'decision': {'status': 'unavailable'}}) + '\n')
+        report = json.loads(self.invoke(sys.executable, script, 'evaluate', '--shadow', log).stdout)
+        self.assertEqual((report['records'], report['unavailable']), (1, 0))
+        for args in (['evaluate'], ['evaluate', '--shadow', log, '--limit', '5'], ['evaluate', '--shadow', '--no-other'],
+                     ['evaluate', '--shadow', self.state.parent / 'missing.jsonl']):
+            with self.subTest(args=args):
+                self.assertEqual(self.invoke(sys.executable, script, *args, code=2).stdout, '')
+        self.config.write_text((ROUTING / 'assets/model-routing.example.yml').read_text())
+        sample = self.state.parent / 'sample.jsonl'
+        sample.write_text(json.dumps({'input': 'example', 'role': 'review'}) + '\n')
+        self.assertEqual(self.invoke(sys.executable, script, 'evaluate', sample, '--limit', '0', code=2).stdout, '')
+
     def test_decision_cli_split_required_from_stdin_or_file(self):
         script = ROOT / 'decision-check/scripts/decision_check.py'
         payload = json.dumps({'input': 'x' * 200000, 'purpose': 'check', 'questions': {
@@ -314,7 +395,7 @@ class ModelRouting(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertEqual(link.resolve(), ROOT / 'decision-check')
         example = (ROUTING / 'assets/model-routing.example.yml').read_text()
-        self.config.write_text(example.replace('enabled: false', 'enabled: true'))
+        self.config.write_text(example.replace('enabled: false\n  mode: off', 'enabled: true\n  mode: on'))
         self.env.update(GEMINI_API_KEY='private-key', DECISION_CHECK_LOG=str(home / 'calls.jsonl'),
                         DECISION_CHECK_STATE=str(self.state))
         program = """

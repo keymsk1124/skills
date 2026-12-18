@@ -7,6 +7,7 @@ select_tests.py --summarize-diff [change.patch] read a unified diff, print the `
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import shlex
@@ -25,6 +26,9 @@ DECLARATION = re.compile(
     r"typealias|object|init)\b\s*(\w+)?")
 HUNK = re.compile(r"^@@ .*? @@ ?(.*)$")
 HUNK_LINES = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HEADER_PATHS = re.compile(r"^a/(.*) b/(.*)$")
+ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "\\": "\\"}
+FIELDS = ("id", "name", "group", "file")
 
 
 class Invalid(Exception):
@@ -54,14 +58,70 @@ def clip(text, size=LIMITS["text"]):
     return text if len(text) <= size else text[:size - 1] + "…"
 
 
+def read_quoted(text):
+    """Decode the C-style quoted name at the start of `text`; return it with the rest, or None."""
+    out = bytearray()
+    index = 1
+    while index < len(text):
+        char = text[index]
+        if char == '"':
+            return out.decode("utf-8", "replace"), text[index + 1:]
+        if char == "\\" and index + 1 < len(text):
+            index += 1
+            char = text[index]
+            if char in "01234567":
+                digits = char
+                while len(digits) < 3 and index + 1 < len(text) and text[index + 1] in "01234567":
+                    index += 1
+                    digits += text[index]
+                out.append(int(digits, 8) & 0xFF)
+            else:
+                out += ESCAPES.get(char, char).encode()
+        else:
+            out += char.encode()
+        index += 1
+    return None
+
+
+def header_path(rest):
+    """Return the new-side path from the text after `diff --git `, or None when it cannot be read.
+
+    Git quotes a name that holds control characters, quotes, backslashes or non-ASCII bytes
+    (`core.quotePath`); each side is quoted on its own.
+    """
+    if rest.startswith('"'):
+        first = read_quoted(rest)
+        if first is None:
+            return None
+        second = first[1].lstrip()
+    elif ' "b/' in rest:
+        second = rest[rest.index(' "b/') + 1:]
+    else:
+        size = len(rest) - 5
+        half = size // 2
+        if size % 2 == 0 and half > 0 and rest.startswith("a/") and rest[2:2 + half] == rest[-half:]:
+            return rest[-half:]
+        match = HEADER_PATHS.match(rest)
+        return match.group(2) if match else None
+    if second.startswith('"'):
+        quoted = read_quoted(second)
+        second = quoted[0] if quoted else None
+    if second is None:
+        return None
+    return second[2:] if second.startswith("b/") else second
+
+
 def summarize_diff(patch):
-    """Reduce a unified diff to file names, hunk headings, declared names and changed line ranges."""
+    """Reduce a unified diff to file names, hunk headings, declared names and changed line ranges.
+
+    `lines` holds the line ranges the change adds or rewrites in the new file; a hunk that only
+    deletes lines adds none.
+    """
     files = []
     current = None
     for line in patch.splitlines():
         if line.startswith("diff --git "):
-            match = re.match(r"diff --git a/(.*) b/(.*)$", line)
-            current = {"path": match.group(2) if match else line[11:], "status": "modified",
+            current = {"path": header_path(line[11:]) or line[11:], "status": "modified",
                        "headings": [], "names": [], "lines": []}
             files.append(current)
         elif current is None:
@@ -79,9 +139,10 @@ def summarize_diff(patch):
                 if text not in current["headings"]:
                     current["headings"].append(text)
             span = HUNK_LINES.match(line)
-            if span:
+            count = int(span.group(2) or 1) if span else 0
+            if count > 0:
                 start = int(span.group(1))
-                current["lines"].append([start, start + max(int(span.group(2) or 1), 1) - 1])
+                current["lines"].append([start, start + count - 1])
         elif line[:1] in ("+", "-") and not line.startswith(("+++", "---")):
             for match in DECLARATION.finditer(line[1:]):
                 name = match.group(1) or match.group(0).split()[0]
@@ -116,6 +177,15 @@ def span(value):
             and 0 <= value[0] <= value[1])
 
 
+def number(request, key, default):
+    """Return a finite number from the request, or raise Invalid."""
+    value = request.get(key, default)
+    if type(value) is bool or not isinstance(value, (int, float)) or (
+            isinstance(value, float) and not math.isfinite(value)):
+        raise Invalid(f"{key} must be a finite number")
+    return value
+
+
 def check(request):
     """Validate a request and return it with defaults applied."""
     if not isinstance(request, dict):
@@ -128,10 +198,17 @@ def check(request):
             raise Invalid("each diff file needs a path")
         if "lines" in file and not (isinstance(file["lines"], list) and all(span(r) for r in file["lines"])):
             raise Invalid("diff file lines must be a list of [first, last] pairs")
+        for key in ("headings", "names"):
+            if key in file and not (isinstance(file[key], list) and all(isinstance(v, str) for v in file[key])):
+                raise Invalid(f"diff file {key} must be a list of strings")
+        if "status" in file and not isinstance(file["status"], str):
+            raise Invalid("diff file status must be a string")
     if not isinstance(tests, list) or not all(isinstance(t, dict) for t in tests):
         raise Invalid("tests must be a list of objects")
-    if any("lines" in t and not span(t["lines"]) for t in tests):
-        raise Invalid("test lines must be a [first, last] pair")
+    for test in tests:
+        for key in ("name", "group", "file", "description"):
+            if test.get(key) is not None and not isinstance(test[key], str):
+                raise Invalid(f"test {key} must be a string")
     ids = [t.get("id") for t in tests]
     if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
         raise Invalid("each test needs a unique string id")
@@ -142,26 +219,26 @@ def check(request):
     if not isinstance(template, str):
         raise Invalid("arg_template must be a string")
     try:
-        list(string.Formatter().parse(template))
-        template.format(id="", name="", group="", file="")
-    except (KeyError, IndexError, ValueError):
-        raise Invalid("arg_template may use {id}, {name}, {group} and {file}") from None
-    options = {}
-    for key, default, kind in (("threshold", THRESHOLD, float), ("wide_floor", WIDE_FLOOR, int)):
-        value = request.get(key, default)
-        if type(value) is bool or not isinstance(value, (int, float)) or (kind is int and value != int(value)):
-            raise Invalid(f"{key} must be a number")
-        options[key] = kind(value)
-    if not 0 <= options["threshold"] <= 1 or options["wide_floor"] < 0:
-        raise Invalid("threshold ranges from 0 to 1 and wide_floor from 0")
-    max_wait = request.get("max_wait", DEFAULT_MAX_WAIT)
-    if type(max_wait) is bool or not isinstance(max_wait, (int, float)) or not 0 <= max_wait < 3600:
-        raise Invalid("max_wait must be a number of seconds")
+        parsed = list(string.Formatter().parse(template))
+    except ValueError:
+        raise Invalid("arg_template has an unmatched brace") from None
+    if any(field is not None and (field not in FIELDS or spec or conversion)
+           for _, field, spec, conversion in parsed):
+        raise Invalid("arg_template may use the plain fields {id}, {name}, {group} and {file}")
+    threshold = number(request, "threshold", THRESHOLD)
+    wide_floor = number(request, "wide_floor", WIDE_FLOOR)
+    if not 0 <= threshold <= 1:
+        raise Invalid("threshold ranges from 0 to 1")
+    if wide_floor < 0 or wide_floor != int(wide_floor):
+        raise Invalid("wide_floor must be a whole number from 0")
+    max_wait = number(request, "max_wait", DEFAULT_MAX_WAIT)
+    if not 0 <= max_wait < 3600:
+        raise Invalid("max_wait ranges from 0 to under 3600 seconds")
     purpose = request.get("purpose", "test-selection")
     if not isinstance(purpose, str) or not purpose.strip():
         raise Invalid("purpose must be a non-empty string")
-    return {"diff": diff, "tests": tests, "mapped": mapped, "template": template,
-            "purpose": purpose, "max_wait": max_wait, **options}
+    return {"diff": diff, "tests": tests, "mapped": mapped, "template": template, "purpose": purpose,
+            "max_wait": max_wait, "threshold": float(threshold), "wide_floor": int(wide_floor)}
 
 
 def same_path(left, right):
@@ -170,35 +247,23 @@ def same_path(left, right):
 
 
 def changed_test_ids(req):
-    """Tests the change edits. A changed test file selects all its tests, unless line ranges are known.
+    """Ids of the tests in every changed file that holds tests: the change edits the tests themselves."""
+    paths = [file["path"] for file in req["diff"]["files"]]
+    return {t["id"] for t in req["tests"]
+            if isinstance(t.get("file"), str) and any(same_path(t["file"], path) for path in paths)}
 
-    With ranges for the file's changes and for each of its tests, only the tests whose lines changed
-    are selected. A change outside every test (a helper, a property, an import) selects the whole file.
-    """
-    ids = set()
-    for file in req["diff"]["files"]:
-        group = [t for t in req["tests"]
-                 if isinstance(t.get("file"), str) and same_path(t["file"], file["path"])]
-        ranges = file.get("lines")
-        if not group:
-            continue
-        if not ranges or any("lines" not in t for t in group):
-            ids.update(t["id"] for t in group)
-            continue
-        touched = [[t for t in group if t["lines"][0] <= end and start <= t["lines"][1]]
-                   for start, end in ranges]
-        if any(not hits for hits in touched):
-            ids.update(t["id"] for t in group)
-        else:
-            ids.update(t["id"] for hits in touched for t in hits)
-    return ids
+
+def group_of(test):
+    return test.get("group") or None
 
 
 def is_wide(req):
     """True when the project's own mapping already sends the change to every test group."""
-    groups = {t["group"] for t in req["tests"] if isinstance(t.get("group"), str)}
     mapped = req["mapped"]
-    return bool(groups) and mapped is not None and ("*" in mapped or groups <= set(mapped))
+    if mapped is None:
+        return False
+    groups = {group_of(t) for t in req["tests"]} - {None}
+    return "*" in mapped or bool(groups) and groups <= set(mapped)
 
 
 def question(test):
@@ -212,10 +277,17 @@ def question(test):
     return {"type": "noul", "instructions": text}
 
 
+def estimate(client, body):
+    try:
+        return client.estimate(body)
+    except ValueError:
+        raise client.Unavailable("invalid_image_budget") from None
+
+
 def pack(client, text, items):
     """Split question items into requests that fit the client's size and count limits."""
     body = {"model": client.MODEL, "input": text, "questions": dict(items)}
-    if len(items) <= MAX_QUESTIONS and client.estimate(body) <= client.MAX_INPUT:
+    if len(items) <= MAX_QUESTIONS and estimate(client, body) <= client.MAX_INPUT:
         return [items]
     if len(items) == 1:
         raise client.Unavailable("split_required")
@@ -226,7 +298,7 @@ def pack(client, text, items):
 def fit_diff(client, diff, room):
     for level in range(0, 7):
         text = render_diff(diff, level)
-        if client.estimate({"model": client.MODEL, "input": text, "questions": {}}) <= room:
+        if estimate(client, {"model": client.MODEL, "input": text, "questions": {}}) <= room:
             return text
     raise client.Unavailable("split_required")
 
@@ -234,7 +306,7 @@ def fit_diff(client, diff, room):
 # ---- selection ----------------------------------------------------------------------------
 
 def fields(test):
-    return {key: test.get(key) or "" for key in ("id", "name", "group", "file")}
+    return {key: test.get(key) or "" for key in FIELDS}
 
 
 def result(req, source, chosen, scores=None, *, reason=None, requests=0, wide=False):
@@ -267,7 +339,7 @@ def fallback(req, reason, requests=0):
     else:
         every = "*" in mapped
         chosen.update({t["id"]: "mapped" for t in tests
-                       if t["id"] not in chosen and (every or t.get("group") in mapped)})
+                       if t["id"] not in chosen and (every or group_of(t) in mapped)})
         source = "mapped"
     return result(req, source, chosen, reason=reason, requests=requests, wide=is_wide(req))
 
@@ -278,12 +350,14 @@ def choose(req, scores, wide):
         if test["id"] not in chosen and scores[test["id"]][0] >= req["threshold"]:
             chosen[test["id"]] = "probability"
     if wide:
+        every = "*" in req["mapped"]
         groups = {}
         for test in req["tests"]:
-            groups.setdefault(test.get("group"), []).append(test["id"])
-        for ids in groups.values():
-            for tid in sorted(ids, key=lambda i: -scores[i][0])[:req["wide_floor"]]:
-                chosen.setdefault(tid, "wide_floor")
+            groups.setdefault(group_of(test), []).append(test["id"])
+        for group, ids in groups.items():
+            if every or group in req["mapped"]:
+                for tid in sorted(ids, key=lambda i: -scores[i][0])[:req["wide_floor"]]:
+                    chosen.setdefault(tid, "wide_floor")
     return chosen
 
 

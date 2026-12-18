@@ -12,22 +12,22 @@
 {
   "diff": {
     "files": [
-      {"path": "app/Theme.swift", "headings": ["struct Theme {"], "names": ["Theme", "shade"], "lines": [[10, 12]]}
+      {"path": "app/Theme.swift", "headings": ["struct Theme {"], "names": ["Theme", "shade"]}
     ]
   },
   "tests": [
     {"id": "UITests/CartTests/testAddItem", "name": "testAddItem", "group": "CartTests", "file": "UITests/CartTests.swift",
-     "description": "カートに商品を足す。 | launch(...); tap(...)", "lines": [30, 52]}
+     "description": "カートに商品を足す。 | launch(...); tap(...)"}
   ],
   "mapped": ["CartTests", "SearchTests"],
   "arg_template": "-only-testing:{id}"
 }
 ```
 
-- `diff.files` に変更した全ファイルを `path` 付きで並べる。単体テストのファイルも含める。変えたテストの名前が、変更の内容を表すからである。取れるときは `headings`（hunk の見出し）、`names`（変わった型と関数）、`status`（`added`、`deleted`、`renamed`）、`lines`（新しいファイルでの変更行の範囲）を足す。`git diff -U0` の出力に `python3 ~/.agents/skills/test-selection/scripts/select_tests.py --summarize-diff change.patch` を実行すると、このオブジェクトを作れる。`func`、`def`、`class`、`struct` などで宣言を書く言語なら、宣言を読み取れる。
-- `tests` に、プロジェクトが流せるすべてのテストを並べる。`id` は重複させない。`name`、`group`（クラスやスイート）、`file`、短い `description`（テストの上のコメントと冒頭の数行）が、Decision の判断材料になる。`lines` はコメントを含むテストの `[先頭行, 末尾行]` にする。
-- `mapped`（省略可）に、プロジェクト自身の対応表がこの変更に対して選ぶグループを書く。結果のフォールバックはこれを返す。すべてのグループを選ぶ変更は「広い変更」として扱う。
-- `arg_template`（省略可、既定は `{id}`）は、選んだテストをテストランナーの引数に整える。`{id}`、`{name}`、`{group}`、`{file}` を使える。例は `-only-testing:{id}` や `{file}::{name}`。
+- `diff.files` に変更した全ファイルを `path` 付きで並べる。単体テストのファイルも含める。変えたテストの名前が、変更の内容を表すからである。取れるときは `headings`（hunk の見出し）、`names`（変わった型と関数）、`status`（`added`、`deleted`、`renamed`）を足す。`git diff -U0` の出力に `python3 ~/.agents/skills/test-selection/scripts/select_tests.py --summarize-diff change.patch` を実行すると、このオブジェクトを作れる。`func`、`def`、`class`、`struct` などで宣言を書く言語なら、宣言を読み取れる。非 ASCII や特殊文字を含む名前を git が引用符で囲んで書くパスも読み取る。要約は `lines`（新しいファイルで追加または書き換えた行の範囲。行を消すだけの hunk は含まない）も記録する。`lines` はプロジェクト自身の道具のために残すもので、選択が読むのは `path`、`headings`、`names`、`status` である。
+- `tests` に、プロジェクトが流せるすべてのテストを並べる。`id` は重複させない。`name`、`group`（クラスやスイート）、`file`、短い `description`（テストの上のコメントと冒頭の数行）が、Decision の判断材料になる。いずれも書くときは文字列にする。
+- `mapped`（省略可）に、プロジェクト自身の対応表がこの変更に対して選ぶグループを書く。全テストを選ぶときは `*` と書く。結果のフォールバックはこれを返す。すべてのグループまたは `*` を選ぶ変更は「広い変更」として扱う。
+- `arg_template`（省略可、既定は `{id}`）は、選んだテストをテストランナーの引数に整える。単純な `{id}`、`{name}`、`{group}`、`{file}` を使える（書式指定と変換は使えない）。例は `-only-testing:{id}` や `{file}::{name}`。
 - `threshold`、`wide_floor`、`max_wait`、`purpose`（いずれも省略可）は、後述の既定値を上書きする。
 
 ## 実行する
@@ -47,12 +47,12 @@
 | `counts` | `tests`、`selected`、`requests`（送った Decision のリクエスト数） |
 | `wide`、`threshold` | 広い変更として扱ったか、使ったしきい値 |
 
-`args` をテストランナーに渡す。終了コード 0 はフォールバックを含めて使える選択、2 は不正な依頼（`{"status":"invalid_request","reason":"..."}`）を表す。
+`args` をテストランナーに渡す。終了コード 0 はフォールバックを含めて使える選択、2 は不正な依頼（項目の型の誤りや範囲外の設定など。`{"status":"invalid_request","reason":"..."}`）を表す。
 
 ## 選択に残すもの
 
-- **変更したテストのファイル。** `file` が変更したパスと一致するテストは、Decision の答えにかかわらず必ず選ぶ（`why: changed_test_file`）。そのファイルの `lines` とすべてのテストの `lines` がそろっているときは、行が変わったテストだけを選ぶ。どのテストにも入らない変更（補助関数、共通の準備、import）はファイル全体を選ぶ。
-- **広い変更。** `mapped` が `tests` のすべてのグループ、または `*` を含むとき、プロジェクトの対応表はその変更を全テストへ送っている。スクリプトは各グループの確率が高い順に `wide_floor` 件（既定 2）を残し（`why: wide_floor`）、すべてのグループが動くようにする。残りのテストはしきい値に従う。
+- **変更したテストのファイル。** `file` が変更したパスと一致するテストは、Decision の答えにかかわらず必ず選ぶ（`why: changed_test_file`）。変更したファイルのテストはすべて流す。補助関数、共通の準備、import の変更は、どのテストにも影響しうるからである。
+- **広い変更。** `mapped` が `tests` のすべてのグループ、または `*` を含むとき、プロジェクトの対応表はその変更を全テストへ送っている。スクリプトは各グループの確率が高い順に `wide_floor` 件（既定 2）を残し（`why: wide_floor`）、すべてのグループが動くようにする。残りのテストはしきい値に従う。`*` のときは `group` を持たないテストを 1 つのグループとして数える。グループの一覧のときは、`group` を持たないテストに下限を適用しない。
 - **確率。** `p >= threshold`（既定 0.25）のテストを選ぶ（`why: probability`）。`noul` の答えでは `confidence` が `p` と `1 - p` の大きい方になるので、`p` だけで決まる。
 
 ## Decision が使えないとき

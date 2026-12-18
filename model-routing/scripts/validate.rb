@@ -409,13 +409,11 @@ elsif root.key?("assist")
   unless list?(conditions) && conditions.any? && conditions.all? { |s| string?(s) }
     errors << "assist.delegate_when must be a non-empty list of non-empty strings"
   end
-  if assist["enabled"] == true
-    errors << "assist reserves the role id other" if role_ids.key?("other")
-    errors << "assist supports up to 254 roles" if roles.size > 254
-    adjustments = allocation.fetch("effort_adjust", [])
-    if list?(conditions) && list?(adjustments) && conditions.size + adjustments.size > 999
-      errors << "assist supports up to 999 effort and delegation conditions combined"
-    end
+  errors << "assist reserves the role id other" if role_ids.key?("other")
+  errors << "assist supports up to 254 roles" if roles.size > 254
+  adjustments = allocation.fetch("effort_adjust", [])
+  if list?(conditions) && list?(adjustments) && conditions.size + adjustments.size > 999
+    errors << "assist supports up to 999 effort and delegation conditions combined"
   end
 end
 

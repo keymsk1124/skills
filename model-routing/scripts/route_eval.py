@@ -14,45 +14,91 @@ import sys
 
 import assist
 
-ROUTE = re.compile(r"^\s*(?:[-*+]\s+)?`?route:\s+role=([^\s`]+)")
 ROOT = Path(__file__).resolve().parents[2]
+ROUTE = re.compile(r"^\s*(?:[-*+]\s+)?`?route:\s+role=([^\s`]+)")
+DIRECT = re.compile(r"\btarget=direct(?=\s|`|$)")
+DELEGATIONS = {
+    "mcp__t3-code__delegate_task": "task",
+    "mcp__t3-code__t3_thread_launch": "message",
+    "Agent": "prompt",
+}
+HEADER = re.compile(r"^[ \t]*(?:[-*+>][ \t]+)*(?:Delegated task node:.*|\[T3 Code:[^\n]*?\])", re.MULTILINE)
+SENTENCE_END = re.compile(r"(?<=[。！？])|(?<=[.!?])\s+")
+MIN_DESCRIPTION = 40
 
 
-def message_text(event):
-    content = event.get("message", {}).get("content", [])
-    if isinstance(content, str):
-        return content.strip()
-    return "\n".join(part["text"] for part in content
-                     if isinstance(part, dict) and part.get("type") == "text").strip()
+def description(text):
+    text = re.sub(r"<task-notification>.*?</task-notification>", "", text, flags=re.DOTALL)
+    text = HEADER.sub("", text)
+    lines = (line.strip() for line in text.splitlines())
+    body = " ".join(line for line in lines if line and not ROUTE.match(line.lstrip("> ")))
+    sentences = SENTENCE_END.split(body, maxsplit=3)
+    return " ".join(sentences[:3])[:600].strip()
 
 
-def pairs(path, roles, since):
-    prompt = ""
+def assistant_turns(path):
+    """Collect route lines and delegation calls across tool results in each turn."""
+    routes, calls = [], []
     with path.open("rb") as stream:
         for line in stream:
             try:
                 event = json.loads(line)
                 if not isinstance(event, dict) or event.get("type") not in ("assistant", "user"):
                     continue
+                content = event["message"]["content"]
+                if isinstance(content, str):
+                    content = [{"type": "text", "text": content}]
+                blocks = [part for part in content if isinstance(part, dict)]
                 if event["type"] == "user":
-                    if event.get("isMeta") or event.get("isCompactSummary"):
+                    if blocks and all(b.get("type") == "tool_result" for b in blocks):
                         continue
-                    text = message_text(event)
-                    if text and not text.startswith(("<task-notification>", "<local-command-", "<command-")):
-                        prompt = text[:1200]
+                    if routes:
+                        yield routes, calls
+                    routes, calls = [], []
                     continue
-                if not prompt or b"route:" not in line:
-                    continue
-                if since is not None:
-                    timestamp = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
-                    if timestamp.astimezone().date() < since:
-                        continue
-                for route in message_text(event).splitlines():
-                    match = ROUTE.match(route)
-                    if match and match[1] in roles and "decided_by=decision" not in route:
-                        yield {"input": prompt, "role": match[1]}
-            except (ValueError, AttributeError, KeyError, TypeError):
+                text = "\n".join(b["text"] for b in blocks if b.get("type") == "text")
+                calls.extend(b for b in blocks if b.get("type") == "tool_use" and b.get("name") in DELEGATIONS)
+                if "route:" in text:
+                    for line in text.splitlines():
+                        match = ROUTE.match(line)
+                        if match:
+                            routes.append((event.get("timestamp"), match[1], line, text))
+            except (ValueError, KeyError, TypeError):
                 continue
+    if routes:
+        yield routes, calls
+
+
+def brief(call):
+    data = call.get("input")
+    if not isinstance(data, dict):
+        return ""
+    title = data.get("title") or data.get("description")
+    task = data.get(DELEGATIONS[call["name"]])
+    return description("\n".join(part for part in (title, task) if isinstance(part, str)))
+
+
+def pairs(path, roles, since):
+    for routes, calls in assistant_turns(path):
+        # Count all delegated routes before filtering so skipped labels keep their positions.
+        delegated = sum(not DIRECT.search(line) for _, _, line, _ in routes)
+        briefs = iter(calls) if len(calls) == delegated else iter(())
+        for stamp, role, line, text in routes:
+            call = None if DIRECT.search(line) else next(briefs, None)
+            if role not in roles or "decided_by=decision" in line:
+                continue
+            if since is not None:
+                try:
+                    timestamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                except (ValueError, AttributeError, TypeError):
+                    continue
+                if timestamp.astimezone().date() < since:
+                    continue
+            task = brief(call) if call else ""
+            if len(task) < MIN_DESCRIPTION:
+                task = description(text)
+            if len(task) >= MIN_DESCRIPTION:
+                yield {"input": task, "role": role}
 
 
 def in_worktree(output):
@@ -105,14 +151,20 @@ def summarize(predictions):
             "confusion": matrix, "accepted_by_threshold": by_threshold, "candidate": candidate}
 
 
-def evaluate(config, dataset, limit):
+def evaluate(config, dataset, limit, *, include_other=True):
+    roles = config["roles"]
+    if "other" in roles or not 2 <= len(roles) + include_other <= 255:
+        raise ValueError("Use 2–255 choices including the optional reserved choice other.")
     with dataset.open(encoding="utf-8") as stream:
         rows = [json.loads(line) for line in stream if line.strip()]
+    if any(row["role"] == "other" for row in rows):
+        raise ValueError("The reference role other is reserved.")
     if not rows or limit < 1:
         raise ValueError("A positive sample size and examples are required.")
     predictions = []
     for row in random.Random(42).sample(rows, min(limit, len(rows))):
-        result = assist.ask(assist.route_request(config, row["input"], "route-eval"))
+        payload = assist.route_request(config, row["input"], "route-eval", include_other=include_other)
+        result = assist.ask(payload)
         if result.get("status") == "unavailable":
             return {**result, "completed": len(predictions)}
         role = result["answers"]["role"]
@@ -130,13 +182,14 @@ def main():
     run = sub.add_parser("evaluate", help="send sampled inputs to Decision and print aggregates")
     run.add_argument("dataset", type=Path)
     run.add_argument("--limit", type=int, default=300)
+    run.add_argument("--no-other", action="store_true", help="choose only among configured roles")
     args = parser.parse_args()
     try:
         config = assist.load_config()
         if args.command == "extract":
             result = extract(args.projects, args.output, config["roles"], args.since)
         else:
-            result = evaluate(config, args.dataset, args.limit)
+            result = evaluate(config, args.dataset, args.limit, include_other=not args.no_other)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
         parser.error("Check config, input, sample size and unused output path outside all Git worktrees.")
     print(json.dumps(result, indent=2))

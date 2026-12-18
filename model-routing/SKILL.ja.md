@@ -12,6 +12,8 @@
 
 成果物ごとに `assist.enabled` を確認する。有効なら役割を選ぶ前に、作業の短い説明を `python3 ~/.agents/skills/model-routing/scripts/assist.py route` の標準入力に渡す。[decision-check](../decision-check/SKILL.ja.md) の送信先に渡してよい文章だけを使い、秘密情報と無関係な情報を取り除く。
 
+1つの作業を自分の言葉で1〜3文にまとめる。変更内容やレビューの対象、変更するファイル数の見込み、設計上の判断が残っているかを書く。レビューなら最終確認かどうかも明記する。たとえば「統合前にパーサーの差分をレビューし、空の入力を正しく扱えるか確認する。2ファイルを読み取り専用で確認する。入力形式は決まっている。」
+
 - `decided_by=decision` なら `role` を使い、ポリシーの範囲で `effort_delta` を1回適用する。`delegate` は委任条件に1つでも当てはまるかを示す。`null` の項目は自分で判定する。委任は利用者の指示とプロジェクトの作業規則に従う。
 - 判定が無効な場合、送信に適さない入力、ツールが使えない場合、`decided_by=agent` の場合は、主な作業に `when` が一致する最初の `roles` 要素を使う。一致するものがなければ `defaults.role` を使う。Effort と委任は自分で判定する。
 - `route:` 行に `decided_by=decision p=<p>` または `decided_by=agent` を付け、役割の決定元を示す。確信度の扱いと評価は `references/config.md` を参照する。

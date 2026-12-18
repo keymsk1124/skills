@@ -77,6 +77,73 @@ class ModelRouting(unittest.TestCase):
         self.config.write_text(example.replace('different_from_author', 'different_from_parent'))
         self.assertIn('roles[', self.validate(code=1).stdout)
 
+    def test_optional_assist_config_and_projection(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text().split('\nassist:')[0]
+        self.config.write_text(example)
+        self.validate()
+        section = '\nassist:\n  enabled: true\n  threshold: 0.9\n  delegate_when: [Review]\n'
+        for old, new, field in [('true', '"yes"', 'enabled'), ('0.9', '-0.1', 'threshold'),
+                                ('0.9', '1.01', 'threshold'), ('0.9', 'true', 'threshold'),
+                                ('[Review]', '[""]', 'delegate_when'),
+                                ('[Review]', 'Review', 'delegate_when')]:
+            self.config.write_text(example + section.replace(old, new))
+            self.assertIn('assist.' + field, self.validate(code=1).stdout)
+        self.config.write_text(example + section)
+        projected = json.loads(self.validate('--assist-json').stdout)
+        self.assertEqual(projected['assist']['delegate_when'], ['Review'])
+        self.assertNotIn('agents', projected)
+        self.assertIn('429', projected['signals']['openai-sub'])
+        self.assertEqual(projected['effort_adjust'][0]['delta'], 1)
+
+    def test_decision_cli_split_required_from_stdin_or_file(self):
+        script = ROOT / 'decision-check/scripts/decision_check.py'
+        payload = json.dumps({'input': 'x' * 200000, 'purpose': 'check', 'questions': {
+            'test': {'type': 'noul', 'instructions': 'Check.'}}})
+        self.config.write_text(payload)
+        for args in ([], [self.config]):
+            result = subprocess.run([sys.executable, script, *args], input=payload if not args else '',
+                                    env=dict(self.env, GEMINI_API_KEY='private-key',
+                                             DECISION_CHECK_LOG=str(self.config.with_suffix('.jsonl'))),
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, '')
+            self.assertEqual(json.loads(result.stdout), {'status': 'unavailable', 'reason': 'split_required'})
+
+    def test_assist_question_limit_includes_role_without_effort_rules(self):
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text().split('\nallocation:')[0]
+        self.config.write_text(example + '\nassist:\n  enabled: true\n  threshold: 0.9\n  delegate_when:\n'
+                               + '    - Review\n' * 1000)
+        self.assertIn('999', self.validate(code=1).stdout)
+
+    def test_installed_skills_share_the_client_and_ignore_unexpected_response_text(self):
+        self.invoke(ROOT / 'install.sh')
+        home = Path(self.env['HOME'])
+        for directory in ('.agents', '.claude'):
+            link = home / directory / 'skills/decision-check'
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), ROOT / 'decision-check')
+        example = (ROUTING / 'assets/model-routing.example.yml').read_text()
+        self.config.write_text(example.replace('enabled: false', 'enabled: true'))
+        self.env.update(GEMINI_API_KEY='private-key', DECISION_CHECK_LOG=str(home / 'calls.jsonl'),
+                        DECISION_CHECK_STATE=str(self.state))
+        program = """
+import io, json, runpy, sys
+from unittest.mock import patch
+def reply(req, timeout):
+    answers = {}
+    for name, question in json.loads(req.data)['questions'].items():
+        kind = question['type']
+        answers[name] = {'type': kind, kind: 'review' if kind == 'choice' else 0,
+                         'confidence': 1, 'echo': 'private-input'}
+    return io.BytesIO(json.dumps({'answers': answers, 'usage': {'total_input_tokens': 99}}).encode())
+sys.argv = [sys.argv[1], 'route']
+with patch('urllib.request.urlopen', reply), patch('sys.stdin', io.StringIO('private-input')):
+    runpy.run_path(sys.argv[0], run_name='__main__')
+"""
+        result = self.invoke(sys.executable, '-c', program, home / '.claude/skills/model-routing/scripts/assist.py')
+        self.assertEqual(json.loads(result.stdout)['role'], 'review')
+        self.assertNotIn('private-input', (home / 'calls.jsonl').read_text())
+
 
 def entry(cid, spec='model.qnt::inv_a', result='PASS', evidence=None, **extra):
     fields = {

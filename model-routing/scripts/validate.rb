@@ -2,10 +2,13 @@
 # frozen_string_literal: true
 
 # Validate a model-routing.yml file.
-# Usage: ruby validate.rb [path]
+# Usage: ruby validate.rb [--assist-json] [path]
 
+require "date"
+require "json"
 require "yaml"
 
+assist_json = ARGV.delete("--assist-json")
 path = ARGV[0] || ENV["MODEL_ROUTING_CONFIG"] || File.expand_path("~/.agents/model-routing.yml")
 
 EFFORTS = %w[minimal low medium high xhigh max ultra].freeze
@@ -36,7 +39,7 @@ unless File.exist?(path)
 end
 
 begin
-  root = YAML.load_file(path)
+  root = YAML.safe_load(File.read(path), permitted_classes: [Date], aliases: true)
 rescue Psych::SyntaxError => e
   warn "FAIL: YAML syntax error at line #{e.line}: #{e.problem}"
   exit 1
@@ -393,7 +396,39 @@ if allocation.any?
   end
 end
 
+assist = root.fetch("assist", { "enabled" => false })
+if !mapping?(assist)
+  errors << "assist must be a mapping"
+elsif root.key?("assist")
+  errors << "assist.enabled must be true or false" unless [true, false].include?(assist["enabled"])
+  threshold = assist["threshold"]
+  unless threshold.is_a?(Numeric) && threshold.between?(0, 1)
+    errors << "assist.threshold must be a number from 0 to 1"
+  end
+  conditions = assist["delegate_when"]
+  unless list?(conditions) && conditions.any? && conditions.all? { |s| string?(s) }
+    errors << "assist.delegate_when must be a non-empty list of non-empty strings"
+  end
+  if assist["enabled"] == true
+    errors << "assist reserves the role id other" if role_ids.key?("other")
+    errors << "assist supports up to 254 roles" if roles.size > 254
+    adjustments = allocation.fetch("effort_adjust", [])
+    if list?(conditions) && list?(adjustments) && conditions.size + adjustments.size > 999
+      errors << "assist supports up to 999 effort and delegation conditions combined"
+    end
+  end
+end
+
 if errors.empty?
+  if assist_json
+    puts JSON.generate(
+      assist: assist,
+      roles: roles.to_h { |role| [role["id"], role["when"]] },
+      effort_adjust: allocation.fetch("effort_adjust", []),
+      signals: accounts.transform_values { |account| account.fetch("signals", []).map(&:to_s) }
+    )
+    exit 0
+  end
   puts "OK  #{path}"
   puts "    #{accounts.length} accounts, #{models.length} models, #{targets.length} targets, " \
        "#{policies.length} policies, #{roles.length} roles"

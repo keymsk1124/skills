@@ -8,7 +8,11 @@
 
 ## 2. 経路を選ぶ
 
-独立した成果物を作業の種類ごとに分ける。それぞれの主な作業に `when` が一致する最初の `roles` 要素を使う。一致するものがなければ `defaults.role` を使う。
+独立した成果物を作業の種類ごとに分け、それぞれで最初に `assist.enabled` を確認する。有効なら役割を選ぶ前に、作業の短い説明を `python3 ~/.agents/skills/model-routing/scripts/assist.py route` の標準入力に渡す。[decision-check](../decision-check/SKILL.md) の送信先に渡してよい文章だけを使い、秘密情報と無関係な情報を取り除く。
+
+- `decided_by=decision` なら `role` を使い、ポリシーの範囲で `effort_delta` を1回適用する。`delegate` は委任条件に1つでも当てはまるかを示す。`null` の項目は自分で判定する。委任は利用者の指示とプロジェクトの作業規則に従う。
+- 判定が無効な場合、送信に適さない入力、ツールが使えない場合、`decided_by=agent` の場合は、主な作業に `when` が一致する最初の `roles` 要素を使う。一致するものがなければ `defaults.role` を使う。Effort と委任は自分で判定する。
+- `route:` 行に `decided_by=decision p=<p>` または `decided_by=agent` を付け、役割の決定元を示す。確信度の扱いと評価は `references/config.md` を参照する。
 
 `~/.agents/model-routing.state.json` を読む（`MODEL_ROUTING_STATE` で上書き）。作成者からの独立を求める役割では、レビューや判定の対象を作ったモデルを特定する。ポリシーの独立・選択の規則と事前確認を `use` に適用し、選んだターゲットごとに Effort を調整する。実行直前に利用可否を再確認する。
 
@@ -16,7 +20,7 @@
 
 実行ごとにポリシーの `route:` 行で経路を示す。目的、範囲、制約、検証方法、期待する成果物を依頼文にまとめる。`read_only: true` なら読み取り専用のツールだけを渡す。結果を依頼内容と照合する。
 
-失敗はアカウントの `signals` を優先し、次に実行方法のリファレンスで分類する。次の試行前に、ポリシーに従って再試行、状態更新、フォールバックを判断する。切り替えるたびに経路と理由を示す。
+まずアカウントの `signals` を確認する。一致したら `references/dispatch.md` を使って手元で分類する。一致するものがなく判定が有効なときだけ、秘密情報などを除いたエラー文を `python3 ~/.agents/skills/model-routing/scripts/assist.py failure <account>` の標準入力に渡す。確信度を満たす `failure` が `quota`、`rate`、`auth` なら採用する。`other` の場合と自分で判定する場合は実行方法のリファレンスを使う。次の試行前に、ポリシーに従って再試行、状態更新、フォールバックを判断する。切り替えるたびに経路と理由を示す。
 
 ## 4. 結果を報告する
 

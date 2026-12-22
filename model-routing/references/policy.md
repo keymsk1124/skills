@@ -203,7 +203,7 @@ route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash
 A role with author independence adds the authors and the level:
 
 ```
-route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent
+route: role=review target=opus-high agent=claude-code model=claude-opus-5-6 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent
 ```
 
 Separate several authors with commas (`author=gpt-6.3-astra,deepseek-v4.1-flash`). When the authors are unknown, write `author=unknown independence=unchecked`.

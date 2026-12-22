@@ -37,7 +37,7 @@ codex exec -m gpt-6.3-astra -c model_reasoning_effort=high - < brief.md
 ## Claude Code
 
 ```sh
-claude -p --model claude-opus-5-5 --effort high < brief.md
+claude -p --model claude-opus-5-6 --effort high < brief.md
 ```
 
 - `-p`/`--print` is non-interactive. `--model` takes the id; `--effort` takes `low` … `max`.
@@ -47,9 +47,9 @@ claude -p --model claude-opus-5-5 --effort high < brief.md
 ## Pi
 
 ```sh
-pi -p --model anthropic/claude-opus-5-5:high < brief.md
+pi -p --model anthropic/claude-opus-5-6:high < brief.md
 # equivalent:
-pi -p --model anthropic/claude-opus-5-5 --thinking high < brief.md
+pi -p --model anthropic/claude-opus-5-6 --thinking high < brief.md
 ```
 
 - `--model` accepts `provider/id` and an optional `:<thinking>` suffix. `--thinking` overrides the suffix. Prefer `--thinking` when the model id itself contains a colon, as `ollama/gemma4:26b` does.

@@ -71,13 +71,13 @@ accounts:
 
 ```yaml
 models:
-  claude-opus-5-5:
+  claude-opus-5-6:
     account: anthropic-sub
     vendor: anthropic
     efforts: [low, medium, high, xhigh, max]
     slugs:
-      claude-code: claude-opus-5-5
-      pi: anthropic/claude-opus-5-5
+      claude-code: claude-opus-5-6
+      pi: anthropic/claude-opus-5-6
 ```
 
 | フィールド | 必須 | 意味 |

@@ -37,7 +37,7 @@ codex exec -m gpt-6.3-astra -c model_reasoning_effort=high - < brief.md
 ## Claude Code
 
 ```sh
-claude -p --model claude-opus-5-5 --effort high < brief.md
+claude -p --model claude-opus-5-6 --effort high < brief.md
 ```
 
 - `-p`/`--print` が非対話。`--model` は ID、`--effort` は `low` … `max`。
@@ -47,9 +47,9 @@ claude -p --model claude-opus-5-5 --effort high < brief.md
 ## Pi
 
 ```sh
-pi -p --model anthropic/claude-opus-5-5:high < brief.md
+pi -p --model anthropic/claude-opus-5-6:high < brief.md
 # 同等:
-pi -p --model anthropic/claude-opus-5-5 --thinking high < brief.md
+pi -p --model anthropic/claude-opus-5-6 --thinking high < brief.md
 ```
 
 - `--model` は `provider/id` と任意の `:<thinking>` 接尾辞を取る。`--thinking` が接尾辞を上書きする。モデル ID 自体にコロンがある場合（`ollama/gemma4:26b`）は `--thinking` を優先する。

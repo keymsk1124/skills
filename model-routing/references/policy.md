@@ -93,10 +93,10 @@ report attempts and skipped candidates
 
 ## State
 
-Use `python3 ~/.agents/skills/model-routing/scripts/state.py` with `cap <account> --kind quota|rate|auth`. Prefer `--until` with an ISO reset timestamp, otherwise pass `--minutes` for a custom cooldown (defaults are 300 for quota and 15 for rate). Keep one entry per account and the latest 20 events. Store only non-sensitive diagnostic details.
+Use `python3 ~/.agents/skills/model-routing/scripts/state.py` with `cap <account> --kind quota|rate|auth`. When the reset time is known, pass `--until` with an ISO timestamp that includes its UTC offset, such as `2026-12-11T15:00:00+09:00`; `state.py` reads a timestamp without an offset as UTC. Otherwise convert `defaults.cooldown` (quota) or `defaults.rate_cooldown` (rate) to minutes and pass it as `--minutes`. `state.py` does not read the config: with neither option it uses 300 minutes for quota and 15 for rate. Keep one entry per account and the latest 20 events. Store only non-sensitive diagnostic details.
 
-- `quota` → `status: capped`, `retry_after` = parsed reset or `now + defaults.cooldown`.
-- `rate` (second hit) → `status: capped`, `kind: rate`, `retry_after` = `now + defaults.rate_cooldown` (15m) or the `retry-after` value.
+- `quota` → `status: capped`, `retry_after` = parsed reset or `now` + `--minutes` (300 minutes by default).
+- `rate` (second hit) → `status: capped`, `kind: rate`, `retry_after` = `now` + `--minutes` (15 minutes by default) or the `retry-after` value.
 - `auth` → `status: blocked`, no automatic expiry.
 - success on that account → remove a **cap**. A **block** stays until a human clears it.
 - expired entries are ignored; `gc` removes them.
@@ -111,7 +111,7 @@ Serialize state updates. Use `clear <account>` after success for an expired cap.
 
 ### 1. OpenCode Go rate limit in the middle of a task
 
-`implementation` runs on `flash-high` (DSH, OpenCode Go subscription). The plan returns `429 rate_limit_exceeded`. Wait once, retry; the retry also fails. Record a `rate` cap for `opencode-go` for `rate_cooldown` (15m), then walk `standard`:
+`implementation` runs on `flash-high` (DSH, OpenCode Go subscription). The plan returns `429 rate_limit_exceeded`. Wait once, retry; the retry also fails. Record a `rate` cap for `opencode-go` with `--minutes 15` from `defaults.rate_cooldown`, then walk `standard`:
 
 - `astra-med` (OpenAI subscription) — usable. Run it.
 - Report: `fallback: flash-high -> astra-med (opencode-go rate; policy=standard)`.
@@ -120,10 +120,10 @@ The task restarts from scratch on the new target with the same brief. Do not han
 
 ### 2. A subscription cap with no fallback
 
-DeepSeek wrote the change, so `review` runs on `astra-med`. Codex returns `You've hit your usage limit. Try again at 3:00 PM.` Record `openai-sub` capped until 15:00. `independent` has a chain, so skip the capped `astra-high` and continue to `opus-high`. If the policy were `no-fallback`, stop and report:
+DeepSeek wrote the change, so `review` runs on `astra-med`. In a UTC+9 session, Codex returns `You've hit your usage limit. Try again at 3:00 PM.` Record `openai-sub` capped until 15:00 (UTC+9). `independent` has a chain, so skip the capped `astra-high` and continue to `opus-high`. If the policy were `no-fallback`, stop and report:
 
 ```
-stopped: astra-med (openai-sub quota, retry_after=2026-12-11T15:00:00Z)
+stopped: astra-med (openai-sub quota, retry_after=2026-12-11T06:00:00Z)
 policy=no-fallback has no chain. No work was run on another account.
 ```
 
@@ -202,6 +202,12 @@ Every dispatch ends with enough information that a reader can reproduce the choi
 
 ```
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=decision p=0.91
+```
+
+For work the agent does itself, write `target=direct` and its own model. `scripts/route_eval.py` uses `target=direct` to tell direct work from dispatches. Add any fields the project's workflow rules require.
+
+```
+route: role=bug-fix target=direct model=claude-opus-5-6 decided_by=agent
 ```
 
 For direct work and dispatches, append `decided_by=decision p=<role confidence>` when using the suggested role or `decided_by=agent` when choosing it yourself. In `shadow` mode the agent always chooses, so append `assist=shadow` after `decided_by=agent` whenever `assist.py route` printed `assist`:

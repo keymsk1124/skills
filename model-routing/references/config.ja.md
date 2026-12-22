@@ -34,8 +34,8 @@ defaults:
 |---|---|---|
 | `role` | 役割 ID | どの `when` にも合わないときに使う。存在必須。 |
 | `max_hops` | 0以上の整数 | ポリシーが `max_hops` を省略したときのフォールバック上限。 |
-| `cooldown` | 期間文字列 | リセット時刻を読めない quota に使う。`5h`、`90m`、`2d`。 |
-| `rate_cooldown` | 期間文字列 | retry-after の無い2回目の rate 制限に使う。既定 `15m`。 |
+| `cooldown` | 期間文字列 | リセット時刻を読めない quota に使う。`5h`、`90m`、`2d`。エージェントが値を分に直し、`state.py cap --minutes` に渡す。 |
+| `rate_cooldown` | 期間文字列 | retry-after の無い2回目の rate 制限に使う。既定 `15m`。エージェントが値を分に直し、`state.py cap --minutes` に渡す。 |
 | `fallback_forms` | 形態のリスト | フォールバックのホップで許す形態。省略時は3形態すべて。 |
 | `confirm_cross_form` | 真偽値 | `true` なら、`accounts.<id>.form` を変えるフォールバックの前に止まる。 |
 
@@ -103,7 +103,7 @@ agents:
 | フィールド | 必須 | 意味 |
 |---|---|---|
 | `kind` | はい | `native`、`cli`、`subagent_oar`、`manual`。 |
-| `command` | `cli` のみ | シェルテンプレート。`{slug}`、`{effort}`、`{model}`、`{prompt_file}` を置換。 |
+| `command` | `cli` のみ | シェルテンプレート。`{slug}` を含めること。`{effort}`、`{model}`、`{prompt_file}` も使える。 |
 | `effort_param` | いいえ | 情報用: ツールのオプション名（`reasoningEffort`、`effort`、`thinking`）。 |
 | `from_dsh` | いいえ | 呼び出し元が DSH で、`subagent_oar` 経由でこのエージェントに届くときのアダプタ。 |
 | `native_tool` | いいえ | 情報用: そのハーネスのネイティブなサブエージェントツール名。 |
@@ -250,7 +250,7 @@ assist:
 
 `shadow` では、`assist.py route` が `on` と同じ問いを送り（呼び出し記録の `purpose` は `route-shadow`）、`{"decided_by": "agent", "reason": "shadow", "assist": "shadow", "record": "<id>"}` を出力する。出力に `role`、`effort_delta`、`delegate` は入らない。エージェントはいつもどおり役割を決め、設定済みの役割 ID（`other` 以外）を付けて `assist.py record <id> <role>` を実行する。`record` は `{"recorded": true}` を出力する。
 
-どちらのコマンドも経路選択を止めない。Decision が使えない場合、時間切れの場合、想定外の形で答えた場合は、その理由を記録に残す。記録を書けない場合、`route` は `record` なしで `"reason": "shadow_log_error"` を出力し、`record` は `{"recorded": false, "reason": "log_error"}` を出力する。`record` は `shadow` のときだけ書き、それ以外では `{"recorded": false, "reason": "disabled"}` を出力する。追記を守るロックの中で記録を読み、同じ `<id>` の `suggest` 行があることを確かめる。`route` が発行していない `<id>` や、設定にない役割は `{"recorded": false, "reason": "invalid_request"}` を返す。
+どちらのコマンドも経路選択を止めない。Decision が使えない場合、時間切れの場合、想定外の形で答えた場合は、その理由を記録に残す。記録を書けない場合、`route` は `record` なしで `"reason": "shadow_log_error"` を出力し、`record` は `{"recorded": false, "reason": "log_error"}` を出力する。`record` は `shadow` のときだけ書き、それ以外では `{"recorded": false, "reason": "disabled"}` を出力する。追記を守るロックの中で記録を読み、同じ `<id>` の `suggest` 行があることを確かめる。`route` が発行していない `<id>` や、設定にない役割は `{"recorded": false, "reason": "invalid_request"}` を返す。入力が空のとき、`route` は `assist` を付けずに `"reason": "empty_input"` を出力する。設定を読めないとき、`route` と `record` はどちらも `"reason": "unavailable"` を出力する。
 
 記録は `~/.agents/model-routing/shadow.jsonl`（`MODEL_ROUTING_SHADOW` で上書き）に置く。decision-check の状態と同じ `~/.agents` の下で、どのリポジトリの外でもある。スクリプトはディレクトリを 0700、ファイルを 0600 の権限で作る。作業の説明は個人の内容なので、入力を残さない decision-check の `calls.jsonl` とは別のファイルにする。不要になったら削除する。
 
@@ -261,7 +261,7 @@ assist:
 {"kind": "chosen", "id": "<id>", "time": "<UTC>", "role": "review"}
 ```
 
-- Decision が使える答えを返さなかったとき、`decision` は `{"status": "unavailable", "reason": "<コード>"}` になる。理由は decision-check のコード（たとえば `busy`、`missing_key`）、`invalid_response`、`error` のいずれか。
+- Decision が使える答えを返さなかったとき、`decision` は `{"status": "unavailable", "reason": "<コード>"}` になる。理由は decision-check のコード（たとえば `busy`、`missing_key`）、decision-check クライアントがない場合の `missing_client`、`invalid_response`、`error` のいずれか。
 - スクリプトは各答えの値と確信度だけを残す。`effort_<i>` と `delegate_<i>` は、呼び出し時の設定での条件の位置に対応する。
 - 同じ `id` の `chosen` 行が複数あれば、後の行が前の行に代わる。最後の行が途中で切れていても、次の記録は新しい行から始まる。
 - `route` が `assist` を出力したときは `route:` 行に `assist=shadow` を付ける。履歴のどの経路が記録に対応するかが分かる。`references/policy.md` を参照する。
@@ -316,6 +316,9 @@ validator が次を検査する。エラーは直し、警告は確認する。
 - `defaults.cooldown`、`defaults.rate_cooldown`、`defaults.fallback_forms`、`defaults.confirm_cross_form` の型が正しい。列挙された形態は `subscription`、`api`、`local` のいずれか。ポリシーの `fallback_forms` も同じ。
 - Effort の下限が上限以下で、差分が整数。
 - `assist.enabled` は真偽値。`assist.mode` がある場合は `off`・`shadow`・`on` のいずれかで、`assist.enabled` は `on` のときだけ `true`。
+- すべてのエージェントの `kind` は `native`、`cli`、`subagent_oar`、`manual` のいずれかで、`cli` エージェントの `command` は `{slug}` を含む。
+- `assist.threshold` は0〜1の数値で、`assist.delegate_when` は空でない文字列の空でないリスト。
+- `assist` がある設定は役割 ID `other` を予約し、役割を254件まで、Effort と委任の条件を合わせて999件までとする。
 
 ## 秘密情報
 

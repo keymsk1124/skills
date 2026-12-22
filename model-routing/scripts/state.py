@@ -219,7 +219,7 @@ def main():
     cap = sub.add_parser("cap", help="record a quota, rate, or auth failure")
     cap.add_argument("account")
     cap.add_argument("--kind", choices=("quota", "rate", "auth"), default="quota")
-    cap.add_argument("--until", help="ISO timestamp; default now + 5h for quota/auth, +15m for rate")
+    cap.add_argument("--until", help="ISO timestamp with a UTC offset (UTC when omitted); default now + 5h for quota, +15m for rate; auth blocks until cleared")
     cap.add_argument("--minutes", type=int, help="cooldown length in minutes; overrides the default")
     cap.add_argument("--detail", default="")
     cap.add_argument("--source", default="")

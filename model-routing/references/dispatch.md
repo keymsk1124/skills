@@ -9,7 +9,7 @@ The common ladder is `minimal < low < medium < high < xhigh < max < ultra`. Not 
 | Agent | Parameter | Accepted levels |
 |---|---|---|
 | DSH | `reasoningEffort` on the native subagent, or the profile default | `low` … `max` |
-| Codex | `-c model_reasoning_effort=<level>` or `reasoning_effort` in `config.toml` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
+| Codex | `-c model_reasoning_effort=<level>` or `model_reasoning_effort` in `config.toml` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
 | Claude Code | `--effort <level>` at launch; the `Agent` tool may inherit it | `low`, `medium`, `high`, `xhigh`, `max` |
 | Pi | `--thinking <level>`, or the `:<level>` suffix on `--model` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 

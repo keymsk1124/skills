@@ -34,8 +34,8 @@ defaults:
 |---|---|---|
 | `role` | role id | Used when no role's `when` matches. Must exist. |
 | `max_hops` | integer ≥ 0 | Default fallback attempt cap when a policy omits `max_hops`. |
-| `cooldown` | duration string | Used when a quota error has no parseable reset time. `5h`, `90m`, `2d`. |
-| `rate_cooldown` | duration string | Used after a second rate limit with no `retry-after`. Defaults to `15m`. |
+| `cooldown` | duration string | Used when a quota error has no parseable reset time. `5h`, `90m`, `2d`. The agent converts the value to minutes and passes it to `state.py cap --minutes`. |
+| `rate_cooldown` | duration string | Used after a second rate limit with no `retry-after`. Defaults to `15m`. The agent converts the value to minutes and passes it to `state.py cap --minutes`. |
 | `fallback_forms` | list of forms | Forms allowed on fallback hops. Defaults to all three when omitted. |
 | `confirm_cross_form` | boolean | `true` stops before a fallback that changes `accounts.<id>.form`. |
 
@@ -103,7 +103,7 @@ agents:
 | Field | Required | Meaning |
 |---|---|---|
 | `kind` | yes | `native`, `cli`, `subagent_oar`, or `manual`. |
-| `command` | `cli` only | Shell template. Substitutions: `{slug}`, `{effort}`, `{model}`, `{prompt_file}`. |
+| `command` | `cli` only | Shell template. Must contain `{slug}`. Also accepts `{effort}`, `{model}` and `{prompt_file}`. |
 | `effort_param` | no | Informational: the tool option name (`reasoningEffort`, `effort`, `thinking`). |
 | `from_dsh` | no | Adapter used when the caller is DSH and this agent is reached through `subagent_oar`. |
 | `native_tool` | no | Informational: the native subagent tool name in that harness. |
@@ -250,7 +250,7 @@ In `on`, the script returns the selected role and its confidence `p` when it mee
 
 In `shadow`, `assist.py route` sends the same request as `on` (the call log's `purpose` is `route-shadow`) and prints `{"decided_by": "agent", "reason": "shadow", "assist": "shadow", "record": "<id>"}`. The output never carries `role`, `effort_delta` or `delegate`. The agent chooses the role as usual, then runs `assist.py record <id> <role>` with a configured role ID other than `other`. `record` prints `{"recorded": true}`.
 
-Neither command stops routing. When Decision is unavailable, times out or answers in an unexpected shape, the entry carries its reason. When the log cannot be written, `route` prints `"reason": "shadow_log_error"` without `record`, and `record` prints `{"recorded": false, "reason": "log_error"}`. `record` writes only in `shadow`; in any other mode it prints `{"recorded": false, "reason": "disabled"}`. It reads the log under the lock that guards the append and requires a `suggest` line with the same `<id>`. An `<id>` that `route` did not issue or a role that is not configured returns `{"recorded": false, "reason": "invalid_request"}`.
+Neither command stops routing. When Decision is unavailable, times out or answers in an unexpected shape, the entry carries its reason. When the log cannot be written, `route` prints `"reason": "shadow_log_error"` without `record`, and `record` prints `{"recorded": false, "reason": "log_error"}`. `record` writes only in `shadow`; in any other mode it prints `{"recorded": false, "reason": "disabled"}`. It reads the log under the lock that guards the append and requires a `suggest` line with the same `<id>`. An `<id>` that `route` did not issue or a role that is not configured returns `{"recorded": false, "reason": "invalid_request"}`. With empty input, `route` prints `"reason": "empty_input"` without `assist`. When the config cannot be read, `route` and `record` both print `"reason": "unavailable"`.
 
 The log is `~/.agents/model-routing/shadow.jsonl` (`MODEL_ROUTING_SHADOW` overrides it), under the same `~/.agents` tree as the decision-check state and outside every repository. The script creates the directory with mode 0700 and the file with mode 0600. It holds task descriptions, which are personal, so it is separate from decision-check's `calls.jsonl`, which keeps no input. Delete the file once the evaluation is finished.
 
@@ -261,7 +261,7 @@ Each line is a JSON object appended under an exclusive lock. One run writes two 
 {"kind": "chosen", "id": "<id>", "time": "<UTC>", "role": "review"}
 ```
 
-- `decision` is `{"status": "unavailable", "reason": "<code>"}` when Decision returned no usable answers. The reason is a decision-check code (for example `busy` or `missing_key`), `invalid_response` or `error`.
+- `decision` is `{"status": "unavailable", "reason": "<code>"}` when Decision returned no usable answers. The reason is a decision-check code (for example `busy` or `missing_key`), `missing_client` for a missing decision-check client, `invalid_response` or `error`.
 - The script keeps each answer's value and confidence only. `effort_<i>` and `delegate_<i>` follow the position of the condition in the config at the time of the call.
 - A later `chosen` line for the same `id` replaces the earlier one. A new line starts after a torn last line.
 - The `route:` line carries `assist=shadow` when `route` printed `assist`, so the history shows which routes belong to the log. See `references/policy.md`.
@@ -316,6 +316,9 @@ The validator checks these. Fix errors; review warnings.
 - `defaults.cooldown`, `defaults.rate_cooldown`, `defaults.fallback_forms`, and `defaults.confirm_cross_form` have the right types when present. Every listed fallback form is `subscription`, `api`, or `local`; a policy's `fallback_forms` follows the same rule.
 - Allocation floor ≤ ceiling; deltas are integers.
 - `assist.enabled` is a boolean. `assist.mode`, when present, is `off`, `shadow` or `on`, and `assist.enabled` is `true` exactly when it is `on`.
+- Every agent's `kind` is `native`, `cli`, `subagent_oar`, or `manual`, and a `cli` agent has a `command` that contains `{slug}`.
+- `assist.threshold` is a number from 0 to 1 and `assist.delegate_when` is a non-empty list of non-empty strings.
+- A config with `assist` reserves the role id `other` and holds at most 254 roles and 999 effort and delegation conditions combined.
 
 ## Secrets
 

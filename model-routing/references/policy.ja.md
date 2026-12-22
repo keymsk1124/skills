@@ -93,10 +93,10 @@ report attempts and skipped candidates
 
 ## 状態
 
-`python3 ~/.agents/skills/model-routing/scripts/state.py` に `cap <account> --kind quota|rate|auth` を渡す。リセット時刻があれば ISO 形式で `--until` に指定し、それ以外で待ち時間を変更する場合は `--minutes` を使う（既定は quota が300分、rate が15分）。アカウントごとに1件と最新のイベント20件を保持する。診断情報は機密を含まないものに限る。
+`python3 ~/.agents/skills/model-routing/scripts/state.py` に `cap <account> --kind quota|rate|auth` を渡す。リセット時刻が分かっているときは、`2026-12-11T15:00:00+09:00` のように UTC オフセットを含む ISO 時刻を `--until` に渡す。`state.py` はオフセットのない時刻を UTC として読む。そうでなければ `defaults.cooldown`（quota）または `defaults.rate_cooldown`（rate）を分に直し、`--minutes` に渡す。`state.py` は設定を読まない。どちらのオプションもなければ quota は 300 分、rate は 15 分を使う。アカウントごとに1件と最新のイベント20件を保持する。診断情報は機密を含まないものに限る。
 
-- `quota` → `status: capped`、`retry_after` = 読んだリセット時刻、または `now + defaults.cooldown`。
-- `rate`（2回目）→ `status: capped`、`kind: rate`、`retry_after` = `now + defaults.rate_cooldown`（15分）または `retry-after` の値。
+- `quota` → `status: capped`、`retry_after` = 読んだリセット時刻、または `now` + `--minutes`（既定300分）。
+- `rate`（2回目）→ `status: capped`、`kind: rate`、`retry_after` = `now` + `--minutes`（既定15分）または `retry-after` の値。
 - `auth` → `status: blocked`、自動失効なし。
 - そのアカウントでの成功 → **上限** を解除する。**ブロック** は人間が解除するまで残る。
 - 期限切れのエントリは無視し、`gc` が削除する。
@@ -111,7 +111,7 @@ report attempts and skipped candidates
 
 ### 1. タスク途中の OpenCode Go レート制限
 
-`implementation` は `flash-high`（DSH、OpenCode Go サブスク）で走る。プランが `429 rate_limit_exceeded` を返す。一度待って再試行し、再試行も失敗する。`opencode-go` に `rate` の上限を `rate_cooldown`（15分）で記録し、`standard` を歩く。
+`implementation` は `flash-high`（DSH、OpenCode Go サブスク）で走る。プランが `429 rate_limit_exceeded` を返す。一度待って再試行し、再試行も失敗する。`opencode-go` に `rate` の上限を、`defaults.rate_cooldown` から分に直した `--minutes 15` で記録し、`standard` を歩く。
 
 - `astra-med`（OpenAI サブスク）— 使える。実行する。
 - 報告: `fallback: flash-high -> astra-med (opencode-go rate; policy=standard)`。
@@ -120,10 +120,10 @@ report attempts and skipped candidates
 
 ### 2. フォールバックなしのサブスク上限
 
-DeepSeek が変更を書いたので、`review` は `astra-med` で走る。Codex が `You've hit your usage limit. Try again at 3:00 PM.` を返す。`openai-sub` を15:00まで上限中にする。`independent` にはチェーンがあるので、上限中の `astra-high` を飛ばして `opus-high` へ進む。ポリシーが `no-fallback` なら、止まって報告する。
+DeepSeek が変更を書いたので、`review` は `astra-med` で走る。UTC+9 のセッションでは、Codex が `You've hit your usage limit. Try again at 3:00 PM.` を返す。`openai-sub` を 15:00（UTC+9）まで上限中にする。`independent` にはチェーンがあるので、上限中の `astra-high` を飛ばして `opus-high` へ進む。ポリシーが `no-fallback` なら、止まって報告する。
 
 ```
-stopped: astra-med (openai-sub quota, retry_after=2026-12-11T15:00:00Z)
+stopped: astra-med (openai-sub quota, retry_after=2026-12-11T06:00:00Z)
 policy=no-fallback has no chain. No work was run on another account.
 ```
 
@@ -202,6 +202,12 @@ effective = highest level in model.efforts <= effective
 
 ```
 route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash effort=high account=opencode-go form=subscription decided_by=decision p=0.91
+```
+
+エージェント自身が行う作業では、`target=direct` と自分のモデルを書く。`scripts/route_eval.py` は `target=direct` を使って、直接実行と委任を区別する。プロジェクトの作業規則が求める項目はすべて足す。
+
+```
+route: role=bug-fix target=direct model=claude-opus-5-6 decided_by=agent
 ```
 
 直接実行と委任のどちらでも、役割の決定元を示す。Decision の判定を採用したら `decided_by=decision p=<役割の確信度>`、自分で決めたら `decided_by=agent` を付ける。`shadow` では役割を常に自分で決めるので、`assist.py route` が `assist` を返したときは `decided_by=agent` の後ろに `assist=shadow` を付ける。

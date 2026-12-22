@@ -48,12 +48,14 @@ Check the adapter and any model-specific limits as well as the account. Use `sta
 ## Failure handling
 
 - `quota` and `auth` proceed directly to the state rules below. For `rate`, wait 30–60 seconds or the indicated delay and retry once. For `transient`, retry once. For `model-missing`, report the rejected slug and skip it for this run.
-- For `task`, retry once with evidence and missing context. Raise effort by at most one supported step within the configured ceiling. A second task failure permits one final chain attempt on the same account under the filters below. Report the evidence and stop after that attempt. Task failures leave account state unchanged.
+- For `task`, retry once with evidence and missing context. Raise effort by at most one supported step within the configured ceiling. After a second task failure, make at most one last run, then report the evidence and stop. Task failures leave account state unchanged.
+  - When a role's `when` fits the deliverable and names earlier failed attempts (`hard-problem` in the example, for code), and that role has not run the task, it takes the last run ahead of file order. This also applies when the failed role's policy has `on_limit: stop`, which covers limits only. When the user named the role, keep it and use the next item. When the user named the target or model, only chain candidates that match it qualify in the next item. Dispatch the run as a new route with both failures in the brief. This rule fixes the role and effort, so skip `assist.py route` and report `decided_by=agent`. The new route has its own hop count and follows its own policy for limits.
+  - Otherwise, the last run is one chain attempt on the same account under the filters below. When no candidate qualifies, report both failures and stop.
 - Classify each new failure. Apply state changes before considering another target. A panel uses its seat rule above. For a single target, use the following chain when the primary is unavailable due to a limit or block, or after handling a failure.
 
 ## Fallback
 
-Use the policy's `max_hops` and `fallback_forms`, then the corresponding defaults. With neither hop limit set, walk the chain once. Keep one cursor and attempt count for the entire task. A retry on the same target consumes no hop. `max_hops: 0` allows zero switches.
+Use the policy's `max_hops` and `fallback_forms`, then the corresponding defaults. With neither hop limit set, walk the chain once. Keep one cursor and hop count per route. Targets already tried on the task stay excluded from its later routes. A retry on the same target consumes no hop. `max_hops: 0` allows zero switches.
 
 ```
 if policy.on_limit == "stop": report and stop
@@ -71,14 +73,14 @@ for target in candidates:
     skip manual targets, missing adapters and rejected slugs
     skip unavailable accounts and models capped for this run
     skip forms outside fallback_forms
-    if task escalation and account(target) != account(previous): skip
+    if this is the final same-account chain attempt and account(target) != account(previous): skip
     if confirm_cross_form and form(target) != form(previous): pause for approval
     announce the switch and dispatch
     hops += 1
     previous = target
     if success: return
     classify failure and update state
-    if final task attempt: break
+    if this was the final same-account chain attempt, or the last run failed as task: break
     apply failure handling before continuing
 report attempts and skipped candidates
 ```
@@ -153,7 +155,7 @@ Below two seats, stop and report that the panel cannot run. A one-model panel is
 
 ### 9. Failing test
 
-`implementation` on `flash-high` fails the same test twice. The example `standard` chain offers only other accounts and the original target. Report both failures and stop. An eligible same-account alternative would get one final attempt.
+`implementation` on `flash-high` fails the same test twice. The example's `hard-problem` names earlier failed attempts, so it takes the task: put both failures in the brief and dispatch `astra-high`. If that run fails, report all three failures and stop.
 
 ### 10. Review after an Astra implementation
 
@@ -165,7 +167,7 @@ Opus wrote the change. `openai-sub` and `opencode-go` are capped. In `review`, `
 
 ## Effort adjustment
 
-Apply the first matching `allocation.effort_adjust` rule. Record `effort=inherited` when the tool cannot set effort. A role's target already encodes the normal level; adjustment is for the exceptional case the role cannot know in advance.
+Apply the first matching `allocation.effort_adjust` rule. Record `effort=inherited` when the tool cannot set effort. A role's target already encodes the normal level; adjustment is for the exceptional case the role cannot know in advance. When the first matching rule repeats the condition that chose the role, apply no adjustment: a task that reached `hard-problem` through two failed attempts runs at that target's effort.
 
 ```
 base = effective = target.effort
@@ -177,7 +179,7 @@ effective = highest level in model.efforts <= effective
 Examples with `ceiling: xhigh`:
 
 - `astra-med` + 1 (security or concurrency review) → `high`.
-- `astra-high` + 1 (final review or multi-module change) → `xhigh`.
+- `astra-high` + 1 (review of a data migration) → `xhigh`.
 - `astra-low` − 2 (mechanical) → `low` (floor).
 - `flash-high` + 1 → `xhigh`.
 - `flash-high` + 2 → `xhigh` (ceiling), not `max`.

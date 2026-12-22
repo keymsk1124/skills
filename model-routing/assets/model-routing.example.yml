@@ -276,13 +276,14 @@ roles:
     use: flash-high
     policy: standard
 
+  # Chosen by what is still undecided or by earlier failures. A settled change across many files is `implementation`.
   - id: hard-problem
-    when: "The deliverable is code, but the work is cross-cutting or ambiguous, changes several modules, or needs a design decision first."
+    when: "The deliverable is code, and either a design decision or ambiguity remains that only implementation work can settle, or two attempts in another role have already failed."
     use: astra-high
     policy: standard
 
   - id: implementation
-    when: "The task changes production code, tests, or configuration, and a check can prove the result."
+    when: "The task changes production code, tests, or configuration in any number of files or modules, and a check can prove the result."
     use: flash-high
     policy: standard
 
@@ -303,8 +304,6 @@ allocation:
     - when: "The work is the hardest or subtlest part of the task, or two attempts already failed."
       delta: 1
     - when: "The task is a review or judge of concurrency, security, auth, data migration, or a public API."
-      delta: 1
-    - when: "The task changes several modules or the spec is ambiguous."
       delta: 1
     - when: "The work is mechanical with a fixed spec."
       delta: -2

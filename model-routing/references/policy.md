@@ -49,13 +49,15 @@ Check the adapter and any model-specific limits as well as the account. Use `sta
 
 - `quota` and `auth` proceed directly to the state rules below. For `rate`, wait 30–60 seconds or the indicated delay and retry once. For `transient`, retry once. For `model-missing`, report the rejected slug and skip it for this run.
 - For `task`, retry once with evidence and missing context. Raise effort by at most one supported step within the configured ceiling. After a second task failure, make at most one last run, then report the evidence and stop. Task failures leave account state unchanged.
-  - When a role's `when` fits the deliverable and names earlier failed attempts (`hard-problem` in the example, for code), and that role has not run the task, it takes the last run ahead of file order. This also applies when the failed role's policy has `on_limit: stop`, which covers limits only. When the user named the role, keep it and use the next item. When the user named the target or model, only chain candidates that match it qualify in the next item. Dispatch the run as a new route with both failures in the brief. This rule fixes the role and effort, so skip `assist.py route` and report `decided_by=agent`. The new route has its own hop count and follows its own policy for limits.
-  - Otherwise, the last run is one chain attempt on the same account under the filters below. When no candidate qualifies, report both failures and stop.
+  - When a role's `when` fits the deliverable and names earlier failed attempts (`hard-problem` in the example, for code), and that role has not run the task, it takes the last run ahead of file order. This also applies when the failed role's policy has `on_limit: stop`, which covers limits only. When the user named the role, target or model, keep that choice and use the next item. Dispatch the run as a new route with both failures in the brief. This rule fixes the role and effort, so skip `assist.py route` and report `decided_by=agent`. The new route has its own hop count and follows its own policy for limits. It stays the last run on every target a limit moves it to, so its first `task` failure ends the task.
+  - Otherwise, the last run is one chain attempt on the same account under the filters below. When the user named the target or model, only candidates that match it qualify. When no candidate qualifies, report both failures and stop.
 - Classify each new failure. Apply state changes before considering another target. A panel uses its seat rule above. For a single target, use the following chain when the primary is unavailable due to a limit or block, or after handling a failure.
 
 ## Fallback
 
 Use the policy's `max_hops` and `fallback_forms`, then the corresponding defaults. With neither hop limit set, walk the chain once. Keep one cursor and hop count per route. Targets already tried on the task stay excluded from its later routes. A retry on the same target consumes no hop. `max_hops: 0` allows zero switches.
+
+`last_run` records how the route took the last run in **Failure handling**: `none` before that point, `role` on the new route of the role that takes it, and `chain` for the attempt on the same account.
 
 ```
 if policy.on_limit == "stop": report and stop
@@ -73,15 +75,19 @@ for target in candidates:
     skip manual targets, missing adapters and rejected slugs
     skip unavailable accounts and models capped for this run
     skip forms outside fallback_forms
-    if this is the final same-account chain attempt and account(target) != account(previous): skip
+    if last_run == chain:
+        skip targets on a different account from previous
+        skip targets that do not match the target or model the user named
     if confirm_cross_form and form(target) != form(previous): pause for approval
     announce the switch and dispatch
     hops += 1
     previous = target
     if success: return
     classify failure and update state
-    if this was the final same-account chain attempt, or the last run failed as task: break
+    if last_run == chain: break
+    if last_run == role and the failure is task: break
     apply failure handling before continuing
+    if another role took the last run: return that route's result
 report attempts and skipped candidates
 ```
 
@@ -155,7 +161,9 @@ Below two seats, stop and report that the panel cannot run. A one-model panel is
 
 ### 9. Failing test
 
-`implementation` on `flash-high` fails the same test twice. The example's `hard-problem` names earlier failed attempts, so it takes the task: put both failures in the brief and dispatch `astra-high`. If that run fails, report all three failures and stop.
+`implementation` on `flash-high` fails the same test twice. The example's `hard-problem` names earlier failed attempts, so it takes the last run: put both failures in the brief and dispatch `astra-high`. If that run fails the test, report all three failures and stop.
+
+If `astra-high` returns a quota error instead, record the cap for `openai-sub` and walk `standard` with the new route's own hop count. Skip `astra-med` (the capped account) and run `sonnet-high` as hop 1. This is still the last run, so a test failure there ends the task.
 
 ### 10. Review after an Astra implementation
 

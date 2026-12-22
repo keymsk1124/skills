@@ -16,7 +16,7 @@ Read `~/.agents/model-routing.yml` (`MODEL_ROUTING_CONFIG` overrides it). Run **
 
 Split independent deliverables by type of work. Give the user's explicit role, target or model priority over any Decision suggestion. Apply the steps below to the choices the user leaves open.
 
-When a design decision can be made before coding, settle it first as its own deliverable with a decision role (`judgment` in the example). Record the outcome in the issue or brief, then choose the role for the code from what remains undecided. A decision that only implementation work can settle stays with the code (`hard-problem` in the example). A settled change across many files is ordinary implementation.
+When a design decision can be made before coding, settle it first as its own deliverable with a decision role (`judgment` in the example). Record the outcome in the issue or brief, then choose the role for the code from what remains undecided. A decision that only implementation work can settle stays with the code (`hard-problem` in the example). A defect starts in the defect role (`bug-fix` in the example) even while its cause or fix is open, and moves to `hard-problem` after two failed attempts. A settled change across many files is ordinary implementation.
 
 Check `assist.mode` for each deliverable (`off`, `shadow` or `on`; `references/config.md` defines each and its relation to `assist.enabled`). With `shadow` or `on`, pipe a short task description to `python3 ~/.agents/skills/model-routing/scripts/assist.py route` before choosing a role. Use only text approved for the [decision-check](../decision-check/SKILL.md) service. Remove secrets and unrelated details.
 

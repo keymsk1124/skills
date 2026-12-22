@@ -277,6 +277,7 @@ roles:
     policy: standard
 
   # Chosen by what is still undecided or by earlier failures. A settled change across many files is `implementation`.
+  # A defect starts in `bug-fix`, which comes first in file order.
   - id: hard-problem
     when: "The deliverable is code, and either a design decision or ambiguity remains that only implementation work can settle, or two attempts in another role have already failed."
     use: astra-high

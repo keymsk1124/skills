@@ -199,8 +199,6 @@ allocation:
       delta: 1
     - when: "The task is a review or judge of concurrency, security, auth, data migration, or a public API."
       delta: 1
-    - when: "The task changes several modules or the spec is ambiguous."
-      delta: 1
     - when: "The work is mechanical with a fixed spec."
       delta: -2
     - when: "The work is routine and judgment-light."

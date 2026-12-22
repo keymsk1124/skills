@@ -16,6 +16,8 @@ Read `~/.agents/model-routing.yml` (`MODEL_ROUTING_CONFIG` overrides it). Run **
 
 Split independent deliverables by type of work. Give the user's explicit role, target or model priority over any Decision suggestion. Apply the steps below to the choices the user leaves open.
 
+When a design decision can be made before coding, settle it first as its own deliverable with a decision role (`judgment` in the example). Record the outcome in the issue or brief, then choose the role for the code from what remains undecided. A decision that only implementation work can settle stays with the code (`hard-problem` in the example). A defect starts in the defect role (`bug-fix` in the example) even while its cause or fix is open, and moves to `hard-problem` after two failed attempts. A settled change across many files is ordinary implementation.
+
 Check `assist.mode` for each deliverable (`off`, `shadow` or `on`; `references/config.md` defines each and its relation to `assist.enabled`). With `shadow` or `on`, pipe a short task description to `python3 ~/.agents/skills/model-routing/scripts/assist.py route` before choosing a role. Use only text approved for the [decision-check](../decision-check/SKILL.md) service. Remove secrets and unrelated details.
 
 Describe one task in your own words in one to three sentences. State the change or review scope, the expected number of files to edit and any open design decisions. For a review, say whether it is the final check. For example, “Review the parser diff for incorrect handling of empty input before integration. This is a read-only review of two files. The input format is fixed.”
@@ -30,6 +32,8 @@ Read `~/.agents/model-routing.state.json` (`MODEL_ROUTING_STATE` overrides it). 
 ## 3. Dispatch and verify
 
 Announce each dispatch with the policy's `route:` line. Give the worker a self-contained brief covering goal, scope, constraints, verification and expected output. For `read_only: true`, use a worker with read-only tools. Verify the result against the brief.
+
+Send at most one round of corrections to the worker's existing thread. When the result fails the brief's verification, that round is the policy's single `task` retry; if it fails again, the policy's failure handling decides the last run. Give remaining review findings, a change of direction or an added request to a new worker as a new task, and choose its role again. Every new brief states the current commit or diff, what is settled and what remains.
 
 Classify errors locally using the account's `signals` first and the limit signals table in `references/dispatch.md` second. When both checks miss and `assist.mode` is `on`, pipe the sanitized error text to `python3 ~/.agents/skills/model-routing/scripts/assist.py failure <account>`. Use a confident `failure` of `quota`, `rate` or `auth`. For `other` or any local decision, use the dispatch reference. Apply the policy's retry, state and fallback rules before another attempt. Announce each switch and its reason.
 

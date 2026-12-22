@@ -48,12 +48,16 @@ usable   otherwise
 ## 失敗時の処理
 
 - `quota` と `auth` は下記の状態更新に進む。`rate` は指定時間または30〜60秒待って1回、`transient` はそのまま1回再試行する。`model-missing` は拒否されたスラッグを報告し、今回の実行では以降の候補から外す。
-- `task` は失敗の証拠と不足した情報を添えて1回再試行する。Effort を上げる場合は設定上限内で対応する1段階までとする。再びタスクが失敗したら、下記の条件を満たす同一アカウント内の候補で最後に1回だけ試し、証拠を報告して終了する。タスク失敗時はアカウント状態を維持する。
+- `task` は失敗の証拠と不足した情報を添えて1回再試行する。Effort を上げる場合は設定上限内で対応する1段階までとする。再びタスクが失敗したら、最後に1回まで実行し、証拠を報告して終了する。タスク失敗時はアカウント状態を維持する。
+  - `when` が成果物に合い、過去の失敗も条件に挙げる役割（例ではコードの `hard-problem`）があり、その役割がまだこの作業を実行していなければ、最後の1回はファイル順より優先してその役割に渡す。失敗した役割のポリシーが `on_limit: stop` でも同じで、`on_limit` は上限だけを扱う。利用者が役割・ターゲット・モデルのどれかを指定した場合は、その指定を保って次の項目に従う。両方の失敗を依頼文に書き、新しい経路として実行する。役割と Effort はこの規則で決まるので、`assist.py route` を呼ばずに `decided_by=agent` と記録する。新しい経路はホップ数を新たに数え、上限への対応はその役割のポリシーに従う。主ターゲットがこの作業を実行済みなら、その役割のチェーンから始める。上限で別のターゲットに移っても最後の1回のままなので、最初の `task` 失敗で作業を終了する。
+  - それ以外は、下記の条件を満たす同一アカウント内のチェーンの候補で1回試す。利用者がターゲットかモデルを指定した場合は、それに合う候補だけを対象にする。該当する候補がなければ、両方の失敗を報告して終了する。
 - 失敗するたびに分類し、次の候補を検討する前に状態を更新する。パネルには上記の席の規則を使う。単独実行では、上限や認証ブロックで主ターゲットが使えない場合、または失敗時の処理を終えた場合に次のチェーンを使う。
 
 ## フォールバック
 
-`max_hops` と `fallback_forms` はポリシーの値を優先し、省略時は対応する既定値を使う。どちらにも回数の指定がなければチェーンを一巡する。タスク全体で走査位置と試行数を保持する。同じターゲットでの再試行は数えない。`max_hops: 0` なら切り替えは0回。
+`max_hops` と `fallback_forms` はポリシーの値を優先し、省略時は対応する既定値を使う。どちらにも回数の指定がなければチェーンを一巡する。走査位置とホップ数は経路ごとに持つ。同じ作業で試したターゲットは、後の経路でも候補から外す。同じターゲットでの再試行は数えない。`max_hops: 0` なら切り替えは0回。
+
+`last_run` は、**失敗時の処理**の最後の1回をこの経路がどう実行しているかを表す。その段階より前は `none`、引き受けた役割の新しい経路では `role`、同一アカウント内の候補で試すときは `chain` とする。
 
 ```
 if policy.on_limit == "stop": report and stop
@@ -71,15 +75,19 @@ for target in candidates:
     skip manual targets, missing adapters and rejected slugs
     skip unavailable accounts and models capped for this run
     skip forms outside fallback_forms
-    if task escalation and account(target) != account(previous): skip
+    if last_run == chain:
+        skip targets on a different account from previous
+        skip targets that do not match the target or model the user named
     if confirm_cross_form and form(target) != form(previous): pause for approval
     announce the switch and dispatch
     hops += 1
     previous = target
     if success: return
     classify failure and update state
-    if final task attempt: break
+    if last_run == chain: break
+    if last_run == role and the failure is task: break
     apply failure handling before continuing
+    if another role took the last run: return that route's result
 report attempts and skipped candidates
 ```
 
@@ -153,7 +161,9 @@ panel: 2/3 seats (astra-high dropped: openai-sub quota until 15:00)
 
 ### 9. テスト失敗
 
-`implementation` の `flash-high` で同じテストが2回失敗する。設定例の `standard` チェーンには別のアカウントと元のターゲットしかない。両方の失敗を報告して終了する。同一アカウントに適格な別候補があれば最後に1回試す。
+`implementation` の `flash-high` で同じテストが2回失敗する。設定例の `hard-problem` は過去の失敗を条件に挙げているので、最後の1回を引き受ける。両方の失敗を依頼文に書き、`astra-high` で実行する。それもテストに失敗したら、3回分の失敗を報告して終了する。
+
+`astra-high` が利用上限を返した場合は、`openai-sub` の上限を記録し、新しい経路のホップ数で `standard` をたどる。`astra-med` は上限に達したアカウントなので飛ばし、`sonnet-high` を1ホップ目として実行する。これも最後の1回なので、そこでテストに失敗したら作業を終了する。
 
 ### 10. Astra の実装後のレビュー
 
@@ -165,7 +175,7 @@ Opus が変更を書いた。`openai-sub` と `opencode-go` は上限中。`revi
 
 ## Effort の調整
 
-`allocation.effort_adjust` で最初に一致する規則を使う。ツールで指定できない場合は `effort=inherited` と記録する。役割のターゲットが通常の段階を既に表し、調整は役割が事前に知れない例外のためのもの。
+`allocation.effort_adjust` で最初に一致する規則を使う。ツールで指定できない場合は `effort=inherited` と記録する。役割のターゲットが通常の段階を既に表し、調整は役割が事前に知れない例外のためのもの。最初に一致した規則が、役割を選ぶ決め手になった条件と同じなら調整しない。たとえば2回の失敗で `hard-problem` に移った作業は、そのターゲットの Effort で実行する。
 
 ```
 base = effective = target.effort
@@ -177,7 +187,7 @@ effective = highest level in model.efforts <= effective
 `ceiling: xhigh` の例。
 
 - `astra-med` + 1（セキュリティまたは並行性のレビュー）→ `high`。
-- `astra-high` + 1（最終レビューまたは複数モジュールの変更）→ `xhigh`。
+- `astra-high` + 1（データ移行のレビュー）→ `xhigh`。
 - `astra-low` − 2（機械的）→ `low`（下限）。
 - `flash-high` + 1 → `xhigh`。
 - `flash-high` + 2 → `xhigh`（上限）、`max` ではない。

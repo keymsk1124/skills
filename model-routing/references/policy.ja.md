@@ -203,7 +203,7 @@ route: role=implementation target=flash-high agent=dsh model=deepseek-v4.1-flash
 作成者からの独立を求める役割では、作成者と水準を足す。
 
 ```
-route: role=review target=opus-high agent=claude-code model=claude-opus-5-5 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent
+route: role=review target=opus-high agent=claude-code model=claude-opus-5-6 effort=high account=anthropic-sub form=subscription author=gpt-6.3-astra independence=vendor decided_by=agent
 ```
 
 作成者が複数ならカンマで区切る（`author=gpt-6.3-astra,deepseek-v4.1-flash`）。作成者が不明なら `author=unknown independence=unchecked` と書く。

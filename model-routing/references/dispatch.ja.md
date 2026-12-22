@@ -9,7 +9,7 @@
 | エージェント | パラメーター | 受け付ける段階 |
 |---|---|---|
 | DSH | ネイティブなサブエージェントの `reasoningEffort`、またはプロファイル既定 | `low` … `max` |
-| Codex | `-c model_reasoning_effort=<level>`、または `config.toml` の `reasoning_effort` | `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra` |
+| Codex | `-c model_reasoning_effort=<level>`、または `config.toml` の `model_reasoning_effort` | `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra` |
 | Claude Code | 起動時の `--effort <level>`。`Agent` ツールは継承することがある | `low`、`medium`、`high`、`xhigh`、`max` |
 | Pi | `--thinking <level>`、または `--model` の `:<level>` 接尾辞 | `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 

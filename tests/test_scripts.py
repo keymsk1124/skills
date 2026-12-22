@@ -56,6 +56,14 @@ class ModelRouting(unittest.TestCase):
         self.state_command('clear', 'a')
         self.assertTrue(json.loads(self.state_command('check', 'a').stdout)['available'])
 
+    def test_cap_until_help_describes_utc_offset_and_auth_block(self):
+        output = self.state_command('cap', '--help').stdout
+        self.assertIn(
+            'ISO timestamp with a UTC offset (UTC when omitted); default now + 5h for quota, '
+            '+15m for rate; auth blocks until cleared',
+            ' '.join(output.split()),
+        )
+
     def test_gc_only_removes_expired_caps(self):
         self.state_command('cap', 'a', '--until', '2000-01-01T00:00:00Z')
         self.state_command('cap', 'b', '--kind', 'rate', '--minutes', '15')

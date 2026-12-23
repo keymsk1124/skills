@@ -241,7 +241,7 @@ roles:
     policy: standard
 
   - id: judge
-    when: "The task is to score or choose among candidates, and the judge must be independent of the candidates' authors."
+    when: "The task is to score or choose among two or more candidates for the same need, and the judge must be independent of the candidates' authors. Inspecting work for defects is `review`."
     use: [opus-high, astra-high, flash-max]
     select: cross_vendor
     policy: independent
@@ -253,14 +253,14 @@ roles:
     policy: cheap
 
   - id: final-review
-    when: "The task is a branch, release, or pull-request review after task-level reviews passed."
+    when: "The task is the last review of a branch, release, or pull request, after its task-level reviews passed. A first review or a re-check of earlier findings is `review`."
     use: [opus-high, astra-high, flash-max]
     policy: independent
     vendor: different_from_author
     read_only: true
 
   - id: review
-    when: "The task is to review one diff or artifact for defects before integration."
+    when: "The task is to review a diff, pull request, or artifact for defects before integration, including a first review and a re-check of earlier findings."
     use: [astra-med, opus-high, flash-max]
     policy: independent
     vendor: different_from_author
@@ -272,7 +272,7 @@ roles:
     policy: standard
 
   - id: bug-fix
-    when: "The task starts from a defect, a failing test, or a regression with a reproducible symptom."
+    when: "The task starts from a defect, a failing test, or a regression with a reproducible symptom. Applying review findings whose fix is already clear is `implementation`."
     use: flash-high
     policy: standard
 
@@ -284,12 +284,12 @@ roles:
     policy: standard
 
   - id: implementation
-    when: "The task changes production code, tests, or configuration in any number of files or modules, and a check can prove the result."
+    when: "The task changes production code, tests, configuration, or documentation whose content is already settled, in any number of files or modules, and a check can prove the result."
     use: flash-high
     policy: standard
 
   - id: prose
-    when: "The task is user-facing prose, documentation, a pull-request body, or a report where wording matters."
+    when: "The deliverable is user-facing prose, documentation, a pull-request body, or a report whose wording is still open and matters to readers."
     use: sonnet-high
     policy: standard
 

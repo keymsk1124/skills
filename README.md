@@ -21,6 +21,7 @@ English is the base language for every document and template in this repository,
 | `test-selection` | Selects the tests a change can affect, one Decision question per test, with guards against missed tests and a fallback to the project's own mapping |
 | `model-routing` | Assigns work to an agent, model, effort, and account from a declarative table, with subscription-limit fallback rules |
 | `review-policy` | Determines whether independent pre-integration review is needed, its depth, round cap, request brief, and how findings are evaluated |
+| `ui-guidelines` | Gives rules and a checklist for designing, implementing, and reviewing product UI without generic AI-template defaults: layout, copy, states, motion, visuals, and accessibility |
 
 The fDDD skills reference each other's documents and scripts using relative paths to sibling directories (for example, `../fddd-type-model/references/...`). Keep all skills in the same parent directory when placing them elsewhere.
 

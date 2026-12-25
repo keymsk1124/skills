@@ -1,0 +1,55 @@
+---
+name: ui-guidelines
+license: MIT
+description: Rules for designing, implementing, and reviewing product UI so that each screen fits its product and task instead of falling back on generic AI-generated template defaults. Use when creating or changing a screen, page, component, or mockup, when reviewing UI code or a generated UI, and when writing the design constraints handed to another agent. Covers layout and element reduction, copy and badges, interaction and loading / empty / error states, motion, color, typography, and accessibility. Triggers on "UI guidelines", "build this screen", "review this UI", "UIガイドライン", "画面を作って", "画面を実装して", "UIをレビューして", etc. Do not use for backend-only changes, chart design, or researching reference designs.
+---
+
+# UI Guidelines (Design, Implementation, and Review)
+
+The main reason a screen looks like a generic template is the accumulation of default choices made without the product's context. The rules themselves live in `references/rules.md` and are cited by number (1-1 to 4-5). Read `references/rules.md` before starting design, implementation, or review.
+
+## Precedence
+
+Follow, in order: the user's explicit instructions, then the project's design system, brand, and workflow rules (`AGENTS.md`, etc.), then these rules. When a higher-precedence decision conflicts with a rule, follow the higher one and record the rule number and the conflicting content in the report. Outside the web, replace CSS values with that platform's equivalent that serves the same intent. When an installed skill specializes in measuring rendered images or in rewriting copy, use it for that part and merge its findings into this skill's report under the matching rule numbers.
+
+## Design and implement
+
+1. Read existing screens, design tokens, and project rules.
+2. Write in one sentence the task the user wants to accomplish on that screen (1-3).
+3. Decide and lock the 4-1 values. Use existing tokens as they are, and choose only missing values based on the product's character. When another agent builds the UI, include the locked values, the prohibition list, and "do not add decoration beyond the specification" in the brief.
+4. Build following `references/rules.md`, including the 3-4 states.
+5. Critique the finished screen and remove the elements you added that do not directly contribute to the sentence from step 2 (1-3). For existing elements outside the request, propose the removal in the report. Keep navigation, legally required text, and the 3-4 states.
+6. Check the checklist below on the rendered screen. Actually trigger each 3-4 state and observe it. After fixing, re-check the items related to the fixed parts.
+7. Report: the one-sentence task, the 4-1 values newly decided and why, any rules where a higher-precedence instruction was followed, removal proposals for elements outside the request, if any, and items that could not be verified.
+
+## Review
+
+First write the screen's task in one sentence (1-3). Compare the target screen or code against `references/rules.md`. A violation is a match with an "Avoid" item, or an applicable "Do instead", "Rule", or "Required" item that the screen does not meet. When the complete code lacks a state from 3-4, report it as a violation; list a state or screen that could not be observed separately as "Unverified". Judge 4-1 only when tokens or a design brief are available.
+
+Return violations in a table with columns Rule, Location (file and line, or screen element), Effect on users, and How to fix, ordered from largest impact to smallest. Use one row per problem and cite every rule it breaks. If there are no violations, say so. When asked only to review, return findings without changing files.
+
+## Checklist
+
+Yes means pass. Mark rows that do not apply to the screen as N/A.
+
+| Category | Check | Rules |
+| --- | --- | --- |
+| Reduction & structure | Does the screen avoid decorative colored left borders on list items and cards? | 1-1 |
+| Reduction & structure | Does the flow complete inside one modal without opening another modal on top of it? | 1-2 |
+| Reduction & structure | Are unrequested greetings, KPI cards, and verbose explanations removed? | 1-3 |
+| Reduction & structure | Is content placed along established patterns from real apps (for example, the total directly above the order button)? | 1-4 |
+| Reduction & structure | Is card nesting avoided, relying on spacing, alignment, 1px dividers, lists, or tables to organize information? | 1-5 |
+| Copy & signals | Is self-evident explanatory text removed from titles and controls? | 2-1 |
+| Copy & signals | Are marketing-style or affected phrases rewritten as plain function names? | 2-2 |
+| Copy & signals | Are normal-state badges removed so only exception states remain? | 2-3 |
+| Copy & signals | Are emoji and sparkle decorations kept out of icon roles, with one consistent icon set or text alone? | 2-4 |
+| Copy & signals | Are unsupported numbers and fake social proof excluded in favor of real data or explicit placeholders? | 2-5 |
+| Behavior & states | Does the layout stay stable before and after images and async elements load (no CLS)? | 3-1 |
+| Behavior & states | Where a row has a destination or details, does one link or button cover the whole row (not only a small "View" link), work with the keyboard, and leave other row actions as separate controls? | 3-2 |
+| Behavior & states | Does loading use only one kind of display, either a structure-matching skeleton or a restrained indicator, with no empty-state flash? | 3-3 |
+| Behavior & states | Do the Empty, Error, Disabled, Focus, Hover, long-text, and large-data states work without breaking? | 3-4 |
+| Behavior & states | Is motion limited to conveying state changes, mainly with transform and opacity over about 120–250 ms, with prefers-reduced-motion supported? | 3-5 |
+| Visuals & A11y | Are concrete values (fonts, role-based colors, spacing, radius and elevation caps) and a prohibition list locked before work? | 4-1 |
+| Visuals & A11y | Does every color have a role, with no purple-blue gradients or neon glow, and are shadows and blur limited to elements that float or overlap content? | 4-2, 4-4 |
+| Visuals & A11y | Are heading/body/label/caption hierarchy, readable line length, and `tabular-nums` for numeric data in place? | 4-3 |
+| Visuals & A11y | Do contrast (WCAG AA), native or equivalent controls, visible keyboard focus, and touch/click target sizes meet the minimums? | 4-5 |

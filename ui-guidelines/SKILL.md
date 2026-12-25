@@ -24,7 +24,7 @@ Follow, in order: the user's explicit instructions, then the project's design sy
 
 ## Review
 
-First write the screen's task in one sentence (1-3). Compare the target screen or code against `references/rules.md`. A violation is a match with an "Avoid" item, or an applicable "Do instead", "Rule", or "Required" item that the screen does not meet. When the complete code lacks a state from 3-4, report it as a violation; list a state or screen that could not be observed separately as "Unverified". Judge 4-1 only when tokens or a design brief are available.
+First write the screen's task in one sentence (1-3). Compare the target screen or code against `references/rules.md`. A violation is a match with an "Avoid" item, or an applicable "Do instead", "Rule", or "Required" item that the screen does not meet. When the complete code lacks a 3-4 state that applies to the screen, report it as a violation; list a state or screen that could not be observed separately as "Unverified". Judge 4-1 only when tokens or a design brief are available.
 
 Return violations in a table with columns Rule, Location (file and line, or screen element), Effect on users, and How to fix, ordered from largest impact to smallest. Use one row per problem and cite every rule it breaks. If there are no violations, say so. When asked only to review, return findings without changing files.
 

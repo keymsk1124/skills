@@ -4,7 +4,7 @@
 
 1. **スクリプトの変更:** 不具合を直すときは、先に `tests/test_scripts.py` へ失敗するテストを足してから直す。変更後は `python3 -m unittest discover -s tests` を通す。
 2. **書き方:** `SKILL.md`・`references/`・`assets/`・`README.md`・`AGENTS.md`・コメントは、過去の版を知らない初見の読者向けに現在の振る舞いだけを肯定形で書く。特定のプロジェクトの名前・パス・コマンドはスキルに書かず、「プロジェクトの作業ルール（`AGENTS.md` 等）」として参照する。
-3. **行動評価:** fDDD のスキルの手順を変えたときは、変更前後のエージェントの行動を評価ケースで比べる。評価ケースは利用側のリポジトリ `keyam1124/tasky` の `evals/fddd/cases.md` にある。その `evals/fddd/setup.py` に、このリポジトリのパスを `--skills`、比較元のコミットを `--old-skills-ref` として渡す。
+3. **行動評価:** fDDD のスキルの手順を変えたときは、変更前後のエージェントの行動を評価ケースで比べる。評価ケースは利用側のリポジトリ `keymsk1124/tasky` の `evals/fddd/cases.md` にある。その `evals/fddd/setup.py` に、このリポジトリのパスを `--skills`、比較元のコミットを `--old-skills-ref` として渡す。
 4. **スキルの追加と命名:** 最上位に `<name>/SKILL.md` を置き、frontmatter の `name` をディレクトリ名と同じにして `license: MIT` を書き、ルートの `LICENSE` を `<name>/LICENSE.txt` に写す。`<name>` は次のように決める。
    - 英小文字・数字と、語の間に 1 つずつ置くハイフンだけで 1〜64 文字にし、予約語の `anthropic` と `claude` を名前のどこにも含めない（Agent Skills の仕様と Claude のスキルの規則。`tests/test_layout.py` が検査する）。
    - スキルが扱う作業か対象を、ほかに入れているスキルやハーネス組み込みのコマンドと見分けられる具体さで名付ける（`fresh-doc-audit`、`model-routing`）。`helper`・`utils`・`docs` のような汎用の語では、いつ使うスキルなのかが伝わらない。

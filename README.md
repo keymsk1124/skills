@@ -28,7 +28,7 @@ The fDDD skills reference each other's documents and scripts using relative path
 ## Installation
 
 ```bash
-git clone https://github.com/keyam1124/skills.git
+git clone https://github.com/keymsk1124/skills.git
 cd skills
 ./install.sh
 ```

@@ -28,7 +28,7 @@ fDDD のスキル同士は、兄弟ディレクトリの相対パス（例: `../
 ## インストール
 
 ```bash
-git clone https://github.com/keyam1124/skills.git
+git clone https://github.com/keymsk1124/skills.git
 cd skills
 ./install.sh
 ```

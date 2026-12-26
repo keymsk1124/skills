@@ -116,10 +116,26 @@ class DeliveryTest(unittest.TestCase):
                 self.assertTrue(record['review']['reason'].strip())
                 self.assertEqual(record['review']['version'], '1.4.0')
                 self.assertEqual(record['review']['requirements_version'], 'req-1.4')
+                expected_targets = (
+                    {'unit-tests': 'CI', 'browser-flow': 'staging web'}
+                    if name == 'release.example.json'
+                    else {'unit-tests': 'CI', 'browser-flow': 'ステージングWebアプリ'}
+                )
+                self.assertEqual(
+                    {check['id']: check['target'] for check in record['checks']},
+                    expected_targets,
+                )
                 for check in record['checks']:
                     self.assertEqual(check['version'], '1.4.0')
                     self.assertEqual(check['requirements_version'], 'req-1.4')
-                    self.assertEqual(check['target'], record['target'])
+                    self.assertNotEqual(check['target'], record['target'])
+                    self.assertEqual(check['reuse']['version'], record['version'])
+                    self.assertEqual(
+                        check['reuse']['requirements_version'],
+                        record['requirements_version'],
+                    )
+                    self.assertEqual(check['reuse']['target'], record['target'])
+                    self.assertTrue(check['reuse']['reason'].strip())
                 authority = record['readiness']['authority']
                 self.assertIsInstance(authority, dict)
                 self.assertEqual(authority['version'], '1.4.0')
@@ -198,9 +214,11 @@ class DeliveryTest(unittest.TestCase):
         cases.append(('failed check', record, 'checks[0].status'))
         record = load_release()
         record['checks'][0]['version'] = '1.3.9'
+        del record['checks'][0]['reuse']
         cases.append(('stale check version', record, 'checks[0].version'))
         record = load_release()
         record['checks'][0]['requirements_version'] = 'req-1.3'
+        del record['checks'][0]['reuse']
         cases.append(
             ('stale check requirements version', record, 'checks[0].requirements_version')
         )
@@ -211,6 +229,7 @@ class DeliveryTest(unittest.TestCase):
         )
         record = load_release()
         record['checks'][0]['target'] = 'staging'
+        del record['checks'][0]['reuse']
         cases.append(('check target mismatch', record, 'checks[0].target'))
         record = load_release()
         del record['checks'][0]['target']

@@ -84,6 +84,32 @@ class Installation(unittest.TestCase):
         self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
         self.assertIn('review.human_approval', json.dumps(json.loads(check.stdout)['problems']))
 
+    def test_installed_cleanup_keeps_drafts_in_a_nested_worktree(self):
+        self.install()
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
+        repo = self.home / 'repo'
+        outer = self.home / 'outer'
+        inner = outer / '.worktrees/inner'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', repo], env=env, check=True)
+
+        def git(*args):
+            subprocess.run(['git', '-C', repo, *args], env=env, check=True, capture_output=True)
+
+        (repo / '.gitignore').write_text('.worktrees/\n')
+        git('add', '.gitignore')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
+        git('worktree', 'add', '-qb', 'outer', outer)
+        git('worktree', 'add', '-qb', 'inner', inner)
+        draft = inner / 'draft'
+        draft.write_text('work in progress')
+        script = self.claude / 'agent-workspace/scripts/cleanup.sh'
+        result = subprocess.run([script, '--repo', repo, '--delete', '--worktree', outer],
+                                env=env, cwd=self.home, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(draft.read_text(), 'work in progress')
+        for branch in ('outer', 'inner'):
+            git('show-ref', '--verify', '--quiet', 'refs/heads/' + branch)
+
     def test_installed_cleanup_preserves_unselected_and_base_worktrees(self):
         self.install()
         env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')

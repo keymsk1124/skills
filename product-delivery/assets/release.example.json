@@ -26,17 +26,29 @@
       "id": "unit-tests",
       "version": "1.4.0",
       "requirements_version": "req-1.4",
-      "target": "production web",
+      "target": "CI",
       "status": "passed",
-      "evidence": "ci/run-1042/unit"
+      "evidence": "ci/run-1042/unit",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Unit tests run against the same source revision in CI and do not depend on production configuration or data."
+      }
     },
     {
       "id": "browser-flow",
       "version": "1.4.0",
       "requirements_version": "req-1.4",
-      "target": "production web",
+      "target": "staging web",
       "status": "passed",
-      "evidence": "ci/run-1042/browser-flow"
+      "evidence": "staging/run-1042/browser-flow",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Staging serves the same build with the same saved-search fixtures; only the host and telemetry endpoints differ, and this flow uses neither."
+      }
     }
   ],
   "review": {

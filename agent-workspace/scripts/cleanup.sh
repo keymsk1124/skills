@@ -12,9 +12,10 @@ Usage: cleanup.sh [--repo <path>] [--delete [--worktree <absolute path>]... [--s
   -h, --help    Show this help
 
 Reads <repo>/.agents/workspace.yml when present. Without it, checks only Git worktrees
-and branches. Tool-managed worktrees, unregistered folders, and build artifacts are
-listed only. Removing a worktree also deletes ignored files inside it (for example .env);
-back up anything you need first. The script never starts or stops simulators.
+and branches. Worktrees that contain another registered worktree, tool-managed
+worktrees, unregistered folders, and build artifacts are listed only. Removing a
+worktree also deletes ignored files inside it (for example .env); back up anything you
+need first. The script never starts or stops simulators.
 EOF
 }
 
@@ -123,6 +124,7 @@ main = trees.first.fetch("worktree")
 main_canonical = canonical(main)
 git = ["git", "-C", main]
 paths = trees.map { |tree| tree.fetch("worktree") }
+registered = paths.map { |path| canonical(path) }
 origin = run(*git, "remote", "get-url", "origin")&.chomp.to_s
 slug = origin[%r{\A(?:https?://(?:[^/]*@)?|ssh://git@|git@)github\.com[/:]([\w.-]+/[\w.-]+)/?\z}, 1]&.sub(/\.git\z/, "")
 has_github = !slug.to_s.empty?
@@ -160,6 +162,11 @@ end
 def under_root?(path, roots)
   real = canonical(path)
   roots.any? { |dir| real == dir || real.start_with?(dir + "/") }
+end
+
+def contains_registered_worktree?(path, registered)
+  prefix = path.end_with?("/") ? path : "#{path}/"
+  registered.any? { |other| other != path && other.start_with?(prefix) }
 end
 
 eligible = manual = managed = builds = deleted = unselected = refused = 0
@@ -228,6 +235,8 @@ trees.drop(1).each do |tree|
     "locked (in use or marked to keep)"
   elsif !branch
     branch_ref ? "branch is not a local branch" : "no branch"
+  elsif contains_registered_worktree?(path_key, registered)
+    "contains another registered worktree"
   elsif !File.directory?(path)
     "path not found"
   elsif status.nil?
@@ -296,7 +305,6 @@ end
 
 if parent
   puts "\n== Unregistered folders in #{File.basename(parent)}/ (not removed) =="
-  registered = paths.map { |path| canonical(path) }
   entries = File.directory?(parent) ? Dir.glob("*", base: parent).sort.map { |name| File.join(parent, name) } : []
   entries.select! { |path| File.directory?(path) && !registered.include?(canonical(path)) }
   entries.each do |path|

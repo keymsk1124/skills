@@ -7,7 +7,7 @@ description: Use as a pre-completion check after creating or rewriting evergreen
 
 # First-Time Reader / State-Only Audit
 
-Run as a pre-completion check after creating or rewriting evergreen documentation or instructions, after edits that add, change, or remove what they tell a reader to do or expect (procedures, rules, contracts, or descriptions of fields, statuses, and commands), and when a documentation audit is requested. In these edits, the editor's knowledge of the conversation and prior versions hides gaps that a first-time reader runs into. Small edits that keep the meaning unchanged, such as typo, formatting, or link fixes, are complete without this audit; a rewrite takes this audit even when its meaning stays the same. To physically cut off the editing session's conversation history (the curse of knowledge), launch in a **read-only isolated context (subagent)** (in Claude Code via `context: fork`; in Codex and other harnesses as a read-only isolated task without passing conversation history). This skill itself does not edit files; it reads only the target files and their references (templates, scripts, actual code) and returns an audit report; the caller fixes any findings before reporting completion.
+Run as a pre-completion check after creating or rewriting evergreen documentation or instructions, after edits that add, change, or remove what they tell a reader to do or expect (procedures, rules, contracts, or descriptions of fields, statuses, and commands), and when a documentation audit is requested. In these edits, the editor's knowledge of the conversation and prior versions hides gaps that a first-time reader runs into. Small edits that keep the meaning unchanged, such as typo, formatting, or link fixes, are complete without this audit; a rewrite takes this audit even when its meaning stays the same. To physically cut off the editing session's conversation history (the curse of knowledge), launch in a **read-only isolated context (subagent)** (in Claude Code via `context: fork`; in Codex and other harnesses as a read-only isolated task without passing conversation history). This skill itself does not edit files; it reads only the target files and their references (templates, scripts, actual code) and returns an audit report. Apply findings as described in Handling Findings.
 
 ## Audit Scope and Assumptions
 
@@ -27,3 +27,10 @@ Run as a pre-completion check after creating or rewriting evergreen documentatio
 3. **Report output format:**
    - If there are no findings, concisely return `CLEAN` and the list of audited files.
    - If there are findings, include for each item: **File path and line number**, **Quoted passage**, **Angle (1–4)**, **Impact on a first-time reader / AI**, and **Concrete rewrite (or deletion) in affirmative present tense**.
+
+## Handling Findings
+
+- Fix major errors that lead a reader to misuse or misunderstand the document, and contradictions with a contract.
+- Select minor findings using the fixing criteria in the consuming project's work rules. Without such criteria, judge each by actual impact and the cost of the fix, tests, and maintenance.
+- Do not repeat the audit only for minor findings.
+- Do not expand product requirements or implementation based only on audit findings.

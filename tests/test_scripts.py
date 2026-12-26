@@ -30,6 +30,47 @@ import decision_check
 import route_eval
 
 
+class Installation(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="skill home ")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.agents = self.home / '.agents/skills'
+        self.claude = self.home / '.claude/skills'
+
+    def install(self, *args, code=0):
+        result = subprocess.run([ROOT / 'install.sh', *args], cwd=self.home,
+                                env=dict(os.environ, HOME=str(self.home)), capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_both_link_layers_survive_reinstall_and_uninstall_cleanly(self):
+        self.install()
+        self.install()
+        for skill in ROOT.glob('*/SKILL.md'):
+            for store in (self.agents, self.claude):
+                link = store / skill.parent.name
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.resolve(), skill.parent)
+        self.install('--uninstall')
+        for store in (self.agents, self.claude):
+            self.assertEqual(list(store.iterdir()), [])
+
+    def test_existing_local_skill_is_preserved_and_not_linked_into_another_harness(self):
+        local = self.agents / 'model-routing'
+        local.mkdir(parents=True)
+        note = local / 'SKILL.md'
+        note.write_text('local copy')
+        foreign = self.claude / 'review-policy'
+        foreign.parent.mkdir(parents=True)
+        foreign.symlink_to(local)
+        self.install(code=1)
+        self.assertFalse((self.claude / local.name).is_symlink())
+        self.install('--uninstall')
+        self.assertEqual(note.read_text(), 'local copy')
+        self.assertTrue(foreign.is_symlink())
+        self.assertEqual(foreign.resolve(), local.resolve())
+
+
 class ModelRouting(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

@@ -31,9 +31,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 1-4. Follow established patterns from real, well-designed apps
 
-**Avoid:** Arranging information by improvisation or visual preference (for example, isolating the checkout total "Total $64.00" at the very top, far from the payment button).
+**Avoid:** Arranging information by improvisation or visual preference (for example, isolating the checkout total "Total $64.00" at the very top, far from the payment button), or using different controls for operations with the same meaning and behavior.
 
-**Do instead:** Match the mental models and visual flow of established real apps (for example, place the total directly above the "Place order" button so confirmation flows naturally into execution).
+**Do instead:** Match the mental models and visual flow of established real apps (for example, place the total directly above the "Place order" button so confirmation flows naturally into execution). Reuse the same existing component for controls with the same meaning and behavior (for example, use the same switch for notification settings that apply immediately instead of mixing switches, checkboxes, and choices), without forcing controls that behave differently into one pattern.
 
 ### 1-5. Avoid nested cards and turning everything into cards
 
@@ -45,21 +45,21 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-1. Remove self-evident explanatory text
 
-**Avoid:** Redundant description directly under a screen title, or per-field helper text that restates what the field shows (for example, "Choose the account you would like to export transactions from." or "Clicking this button will start your export...").
+**Avoid:** Redundant description directly under a screen title, per-field helper text that restates what the field shows (for example, "Choose the account you would like to export transactions from." or "Clicking this button will start your export..."), or a short eyebrow label above a heading that only decorates or repeats the heading.
 
-**Do instead:** Design labels and controls to be self-explanatory, and add a short note only when a constraint or side effect is genuinely needed for a decision.
+**Do instead:** Design labels and controls to be self-explanatory, omit eyebrow labels that only decorate or repeat the heading, and keep short context above a heading only when it is needed to identify the screen or section. Add a short note only when a constraint or side effect is genuinely needed for a decision.
 
 ### 2-2. Write plain, functional copy
 
-**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!").
+**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!"), action labels such as "Submit", "OK", or "Confirm" that leave the outcome unclear in context, and decorative ¶ or § symbols, unnecessary symbols, or affected punctuation in headings.
 
-**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files").
+**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files"). For action buttons, make the action explicit and name the object when needed so the result is clear from the label (for example, "Send invitation", "Create term", "Archive class"). A label such as "Save" is clear when context already establishes the action and object. Keep symbols and notation that are natural to the language or carry meaning.
 
 ### 2-3. Use badges only for exceptions
 
-**Avoid:** Placing status badges on every row of a list (for example, lining up "On time" and "Delivered" when most rows are normal).
+**Avoid:** Placing status badges on every row of a list (for example, lining up "On time" and "Delivered" when most rows are normal), or showing a live-status indicator such as a green dot or "Live" label on items that are scheduled, ended, or unconfirmed.
 
-**Do instead:** Remove badges for normal, healthy states and show badges only for exceptions that need attention or action (for example, Delayed / Error / Overdue). The visual contrast becomes clear and anomalies stand out at a glance.
+**Do instead:** Remove badges for normal, healthy states and show badges only for exceptions that need attention or action (for example, Delayed / Error / Overdue). Use a live-status indicator such as a green dot or "Live" only for items confirmed as in progress, and remove it when the item is scheduled, ended, or unknown (for example, show the Join button and dot only on an ongoing call). Pair the indicator with wording or another cue beyond color. The visual contrast becomes clear and anomalies stand out at a glance.
 
 ### 2-4. Do not use emoji or sparkle decorations as UI icons
 
@@ -69,17 +69,17 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-5. Do not add unsupported numbers or fake social proof
 
-**Avoid:** Embedding fabricated figures such as "10,000 companies adopted" or "99.8% satisfaction", or generic catchphrases that still work with any competitor's name swapped in.
+**Avoid:** Embedding fabricated figures such as "10,000 companies adopted" or "99.8% satisfaction", unsupported customer counts, uptime rates, or speed multipliers, or generic catchphrases that still work with any competitor's name swapped in.
 
-**Do instead:** Use real data, or treat unconfirmed places as explicit placeholders, and write facts and specifications specific to the product.
+**Do instead:** Use real data, treat unconfirmed places as explicit placeholders, and write facts and specifications specific to the product. Where no figure is available, show concrete features or usage examples clearly presented as samples (for example, an inventory list that shows the remaining quantity and whether to reorder).
 
 ## 3. Interaction, state design, and performance
 
 ### 3-1. Prevent layout shift
 
-**Avoid:** Images or asynchronous data loading and then pushing the title, form, or CTA button below them downward (causing CLS).
+**Avoid:** Images or asynchronous data loading and then pushing the title, form, or CTA button below them downward (causing CLS), or a scrollbar appearing when content grows and shifting right-aligned amounts, column headings, or buttons sideways (for example, in an order list).
 
-**Do instead:** Give image and media boxes a preset `aspect-ratio` or fixed size so the layout does not move at all before and after loading. Reserve space for asynchronous content with a structure-matching skeleton or `min-height`.
+**Do instead:** Give image and media boxes a preset `aspect-ratio` or fixed size so the layout does not move at all before and after loading. Reserve space for asynchronous content with a structure-matching skeleton or `min-height`. Reserve space for scrollbars where scrolling can appear (for example, `scrollbar-gutter: stable`) so columns and buttons stay aligned before and after overflow.
 
 ### 3-2. Make entire list rows clickable
 
@@ -102,7 +102,7 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 - Empty: guidance that shows what to do next when there are zero items
 - Error: the cause and a recovery action (such as retry)
 - Disabled / Focus / Hover: states that make availability and current position clear
-- Long text and large data volumes: wrapping and truncation that hold up with long titles or extreme numbers
+- Long text and large data volumes: wrapping and truncation that hold up with long titles or extreme numbers. On long lists, actually scroll to the last row and check that the scrollbar leaves content and actions uncovered. Keep the scrollbar visible, discoverable, and operable at a usable width without letting it overpower the content.
 
 ### 3-5. Limit motion to conveying state changes
 
@@ -122,15 +122,16 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 4-2. Avoid default flashy palettes and assign colors by role
 
-**Avoid:** Purple-to-blue gradients, dark backgrounds with neon glow, pale gray text on colored backgrounds, and meaningless use of multiple colors.
+**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), pale gray text on colored backgrounds, and meaningless use of multiple colors.
 
-**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error.
+**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. Preserve required focus indicators and stay compatible with higher-precedence design systems.
 
 ### 4-3. Establish typographic hierarchy and readable numbers
 
-**Avoid:** Flat hierarchy with little size difference between headings and body, extremely small UI text, hard-to-read long strings in all caps, and unconscious reliance on one default font.
+**Avoid:** A long tail of one-off type sizes across a screen, flat hierarchy with little size difference between headings and body, extremely small UI text, hard-to-read long strings in all caps, and unconscious reliance on one default font.
 
 **Do instead:**
+- Use a small shared scale of sizes across the screen, reuse the same size for roles with similar purpose, and convey hierarchy with weight and spacing as well as size. Choose the number of sizes to fit the screen.
 - Give clear differences in size and weight to headings, body text, labels, and captions.
 - Keep body line height around `1.5` and line length in a readable range (about 65–75 characters for Western text; at most 40 for full-width text such as Japanese, the CJK limit in WCAG 1.4.8).
 - Apply `font-variant-numeric: tabular-nums` to amounts, counts, dates, and numbers in tables so digits align.

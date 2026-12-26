@@ -55,6 +55,56 @@ class Installation(unittest.TestCase):
         for store in (self.agents, self.claude):
             self.assertEqual(list(store.iterdir()), [])
 
+    def test_installed_checker_rejects_evidence_after_requirements_change(self):
+        self.install()
+        skill = self.claude / 'product-delivery'
+        record = json.loads((skill / 'assets/release.example.json').read_text())
+        record['requirements_version'] += '-revised'
+        path = self.home / 'revised.json'
+        path.write_text(json.dumps(record))
+        check = subprocess.run([sys.executable, skill / 'scripts/delivery.py', 'check', path,
+                                '--stage', 'ready'], cwd=self.home, text=True, capture_output=True)
+        self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
+        self.assertFalse(json.loads(check.stdout)['ok'])
+
+    def test_reuse_note_does_not_transfer_human_approval_to_a_new_candidate(self):
+        self.install()
+        skill = self.agents / 'product-delivery'
+        record = json.loads((skill / 'assets/release.example.json').read_text())
+        record['review'].update(depth='H', reason='Persistent data migration', human_approval={
+            'version': '1.3.9', 'requirements_version': 'req-1.3', 'approved': True,
+            'approver': 'Reviewer', 'evidence': 'review/older-candidate',
+            'reuse': {'version': record['version'], 'requirements_version': record['requirements_version'],
+                      'reason': 'The implementation looks similar.'},
+        })
+        path = self.home / 'new-candidate.json'
+        path.write_text(json.dumps(record))
+        check = subprocess.run([sys.executable, skill / 'scripts/delivery.py', 'check', path,
+                                '--stage', 'ready'], cwd=self.home, text=True, capture_output=True)
+        self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
+        self.assertIn('review.human_approval', json.dumps(json.loads(check.stdout)['problems']))
+
+    def test_installed_cleanup_preserves_unselected_and_base_worktrees(self):
+        self.install()
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
+        repo = self.home / 'repo'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', repo], env=env, check=True)
+
+        def git(*args):
+            subprocess.run(['git', '-C', repo, *args], env=env, check=True, capture_output=True)
+
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '--allow-empty', '-qm', 'base')
+        git('switch', '-qc', 'side')
+        git('worktree', 'add', '-q', self.home / 'base', 'main')
+        git('worktree', 'add', '-qb', 'parallel', self.home / 'parallel')
+        script = self.agents / 'agent-workspace/scripts/cleanup.sh'
+        result = subprocess.run([script, '--repo', repo, '--delete'], env=env,
+                                cwd=self.home, capture_output=True, text=True)
+        for path, branch in [('base', 'main'), ('parallel', 'parallel')]:
+            self.assertTrue((self.home / path / '.git').is_file(), result.stdout + result.stderr)
+            git('show-ref', '--verify', '--quiet', 'refs/heads/' + branch)
+
     def test_existing_local_skill_is_preserved_and_not_linked_into_another_harness(self):
         local = self.agents / 'model-routing'
         local.mkdir(parents=True)

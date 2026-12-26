@@ -1,0 +1,29 @@
+# 必要な節だけを .agents/workspace.yml に写し、値をリポジトリに合わせる。
+# ファイルが既にあるときは、既存の項目を残す。
+base: main  # 取り込み先のブランチ（省略時は main）
+brief: docs/agents/brief-common.md  # 担当の指示書に貼る、このリポジトリ固有の実行手順
+
+worktrees:                        # 作業フォルダの場所
+  parent: ../example-wt           # 本体のチェックアウトから見た、未登録フォルダを探す場所
+  t3: ~/.t3/worktrees             # 別の道具が管理する worktree の置き場。既定の ~/.t3/worktrees は常に保護する
+
+simulators:                       # 省略可。作業用シミュレータの命名と保護。使うときは 3 項目をそろえる
+  prefix: "Example "              # このリポジトリの端末を区別する接頭辞。末尾の空白も名前に含む
+  number: issue                   # 接頭辞に続く数字の意味。本体リポジトリの GitHub issue 番号を表す issue だけに対応する
+  protected: ["CI Example"]       # 片付けから除く名前。対象がなければ [] にする
+
+nightly:                          # 省略可。定期実行する夜間 CI
+  workflow: .github/workflows/example.yml  # 定期実行するワークフローのパス
+  timezone: "Area/City"           # start と avoid_from のタイムゾーン
+  start: "HH:MM"                  # 実行予定時刻
+  avoid_from: "HH:MM"             # この時刻から当該回の完了まで、重い担当の起動を避ける
+
+tests:                            # 変更の確認で流すテスト。プロジェクトの文書にコマンドがあれば省略可
+  required: ["<required test command>"]  # 毎回流すコマンドやターゲット。実行方法は brief に書く
+  ui: "<optional UI test target>"  # tests.map からクラスを選ぶターゲットやスイート
+  map: docs/agents/ui-tests.md     # 変更したファイルや画面とテストのクラスの対応表
+
+artifacts:                        # 一覧に出すビルドの残り物
+  directory: build/               # 各 worktree のルートからの相対パス
+  external:                       # worktree 外のディレクトリ。絶対パスか ~/ で始めるパターン
+    - ~/.cache/example-build

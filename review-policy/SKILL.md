@@ -8,11 +8,15 @@ description: Before integrating changes, decide whether an independent review is
 
 Covers whether an independent pre-integration review is required, its depth, round cap, request brief, and when to stop re-checks. The coordinator (requester) fixes the scope, depth, assumptions, and verified evidence and passes them to a read-only independent reviewer; the reviewer returns a verdict following [Finding Evaluation and Re-Check Scope](references/finding-evaluation.md). When a project-specific review or audit skill exists, combine its review angles with this policy's depth, round cap, and blocking criteria.
 
+## When Independent Review Is Not Needed
+
+Before assigning a depth, skip independent review only when the entire change is limited to typo, formatting, or link fixes that leave meaning, procedures, contracts, rationale, and verification conditions unchanged, and no independent confirmation is separately required. Verify only the affected links or formatting directly, and record the omission rationale. Any larger rewrite takes depth D or higher, even when its meaning is unchanged.
+
 ## Review Depth and Round Cap
 
 Determine review necessity and depth by "what the change can break," not by file type. Evaluate in order and adopt the first matching depth:
 
-1. Touches persistent data writes, migrations, deletions, or compatibility breaks; authentication, permissions, outbound transmission, or security boundaries; protected invariants or formal verification targets; or changes to verification mechanisms or rules (CI, lint, hooks, permission settings, evaluation criteria, protected tests) → **H**
+1. Touches persistent data writes, migrations, deletions, or compatibility breaks; authentication, permissions, outbound transmission, or security boundaries; protected invariants or formal verification targets; or substantive changes to the behavior or operation of verification mechanisms or rules (CI, lint, hooks, permission settings, evaluation criteria, protected tests) → **H**
 2. Changes documented defaults, output contracts, or public API/CLI contracts; requires alignment across multiple modules or screens; or impact scope cannot be explained → **M**
 3. Adds additive features, read-only features, or prototypes without altering existing contracts, default behavior, or existing state transitions; or localized bug fixes where existing or added tests can detect regressions in both the changed part and the default behavior → **L**
 4. Wording or structure changes only in evergreen documentation without changing meaning, contracts, or acceptance criteria → **D**
@@ -26,9 +30,17 @@ Determine review necessity and depth by "what the change can break," not by file
 
 Additional rules:
 - Read-only additive features over persistent data do not fall under H in step 1 (assign H only if they touch permissions, security boundaries, or compatibility breaks).
-- Even for doc-only changes, assign M or higher if meaning, contracts, or acceptance criteria change, and assign H for changes to verification rules or operating standards.
+- Even for doc-only changes, assign M or higher if meaning, contracts, or acceptance criteria change, and assign H for substantive changes to verification rules or operating standards.
 - Even for a localized bug fix, assign M if tests cannot detect both the modified behavior and default behavior.
 - Record the depth, selection rationale—and when omitting review, the omission rationale—in the request brief or the project's task/decision record destination.
+- Review approval closes the review loop for the target version. Release, deployment, publication, and settings changes need their own permission from the user and the project's workflow rules; review approval does not grant it.
+
+## Documentation Audits and Shared Review Rounds
+
+- At depth D, the independent documentation review can be a [fresh-doc-audit](../fresh-doc-audit/SKILL.md) run when it audits the same fixed target version, runs in a read-only isolated context with no conversation history, and reports the inspected scope, supporting evidence, and verdict (CLEAN or findings). Count that audit as the round's documentation review, once. On re-checks, it inspects only the locations edited for prior findings and their references.
+- When a change mixes code with documentation, or changes meaning, operation, or verification conditions, apply the corresponding depth above. The same read-only audit can supply the documentation part of that higher-depth review's evidence under the same conditions. Reuse that report within the single review round instead of holding a separate documentation check; without those conditions, check the documentation as part of that round. Do not add rounds for the same check.
+- Specialized domain reviews and implementation retries are inputs to the review sequence. Neither resets the round cap or starts a new review round; count each candidate revision submitted for review as before.
+- Do not request a re-check solely for minor findings.
 
 ## Round Caps, Stall Detection, and Escalation
 
@@ -63,12 +75,13 @@ For depth D, pass the list of target files to the independent reviewer (and for 
 - **Coordinator (Requester):**
   - Split oversized changes into reviewable units before submitting.
   - Lock in the target commit before requesting review, run the project's mechanical checks (tests, static analysis, linters, builds, contract checks, etc.), and attach execution evidence matching the submitted commit SHA (exit codes, raw logs, or CI references) plus runtime evidence for behavior/UI changes in the brief.
+  - Review approval and release permission are separate. Obtain release, deployment, publication, or settings approval from the user and the project's workflow rules through their own path.
   - For the independent reviewer, use a **different model family** from the implementer whenever possible.
   - Triage returned findings by blocking status and cause category. Do not send requirement/spec-caused returns back to the implementation loop; route them to requirement finalization or human decision. For non-blocking findings (`Medium` / `Low`), either fix them or record the deferral reason (opening a follow-up task if needed) and finish—never add extra review rounds solely for non-blocking fixes.
 - **Independent Reviewer:**
   - Read the target scope and brief in a read-only isolated context that does not inherit the implementation session's conversation history, and apply verdict, output-control, and re-check rules per [Finding Evaluation and Re-Check Scope](references/finding-evaluation.md).
   - Prioritize checking the actual diff and execution evidence over summaries in the request brief; at depth H, never auto-approve—organize the checked scope, residual risks, and evidence for human sign-off.
-  - At depth D when the project has a dedicated documentation audit procedure, follow its output format, and on round 2 re-check only the locations edited for prior findings and their references.
+  - At depth D when the project has a dedicated documentation audit procedure such as fresh-doc-audit, follow its output format and conditions, and on round 2 re-check only the locations edited for prior findings and their references.
 
 ## Feedback Loop and Pruning
 

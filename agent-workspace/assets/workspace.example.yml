@@ -1,0 +1,29 @@
+# Copy only the sections you need into .agents/workspace.yml and adapt the
+# values to your repository. Keep existing entries when the file already exists.
+base: main  # Integration target branch (default: main)
+brief: docs/agents/brief-common.md  # Repository-specific steps appended to worker briefs
+
+worktrees:                        # Worktree locations
+  parent: ../example-wt           # Folder for unregistered worktrees, relative to the main checkout
+  t3: ~/.t3/worktrees             # Tool-managed worktree root; the default ~/.t3/worktrees is always protected
+
+simulators:                       # Optional simulator naming and protection; provide all three keys
+  prefix: "Example "              # Prefix that separates this repository's devices; trailing space counts
+  number: issue                   # Meaning of the number after the prefix; only issue (main repo GitHub issue number) is supported
+  protected: ["CI Example"]       # Names excluded from cleanup; use [] when none
+
+nightly:                          # Optional scheduled CI
+  workflow: .github/workflows/example.yml  # Path of the scheduled workflow
+  timezone: "Area/City"           # Time zone for start and avoid_from
+  start: "HH:MM"                  # Scheduled start time
+  avoid_from: "HH:MM"             # Avoid starting heavy workers from this time until the run completes
+
+tests:                            # Verification scope for changes; optional when project docs define commands
+  required: ["<required test command>"]  # Commands or targets that always run; how to run them goes in brief
+  ui: "<optional UI test target>"  # Target or suite whose classes are selected from tests.map
+  map: docs/agents/ui-tests.md     # Mapping of changed files or screens to test classes
+
+artifacts:                        # Build leftovers shown in the listing
+  directory: build/               # Relative to each worktree's root
+  external:                       # Directories outside worktrees; absolute paths or patterns starting with ~/
+    - ~/.cache/example-build

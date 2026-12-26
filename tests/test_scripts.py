@@ -85,11 +85,18 @@ class Installation(unittest.TestCase):
         self.assertIn('review.human_approval', json.dumps(json.loads(check.stdout)['problems']))
 
     def test_installed_cleanup_keeps_drafts_in_a_nested_worktree(self):
+        self.check_worktree_containment('outer')
+
+    def test_installed_cleanup_respects_volume_case_sensitivity(self):
+        self.check_worktree_containment('OuTeR')
+
+    def check_worktree_containment(self, inner_parent_name):
         self.install()
         env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
         repo = self.home / 'repo'
         outer = self.home / 'outer'
-        inner = outer / '.worktrees/inner'
+        inner_parent = self.home / inner_parent_name
+        inner = inner_parent / '.worktrees/inner'
         subprocess.run(['git', 'init', '-q', '-b', 'main', repo], env=env, check=True)
 
         def git(*args):
@@ -100,15 +107,20 @@ class Installation(unittest.TestCase):
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
         git('worktree', 'add', '-qb', 'outer', outer)
         git('worktree', 'add', '-qb', 'inner', inner)
+        nested = outer.samefile(inner_parent)
         draft = inner / 'draft'
         draft.write_text('work in progress')
         script = self.claude / 'agent-workspace/scripts/cleanup.sh'
         result = subprocess.run([script, '--repo', repo, '--delete', '--worktree', outer],
                                 env=env, cwd=self.home, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        if nested:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            git('show-ref', '--verify', '--quiet', 'refs/heads/outer')
+        else:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(outer.exists())
         self.assertEqual(draft.read_text(), 'work in progress')
-        for branch in ('outer', 'inner'):
-            git('show-ref', '--verify', '--quiet', 'refs/heads/' + branch)
+        git('show-ref', '--verify', '--quiet', 'refs/heads/inner')
 
     def test_installed_cleanup_preserves_unselected_and_base_worktrees(self):
         self.install()

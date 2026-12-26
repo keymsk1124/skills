@@ -58,6 +58,7 @@ exec ruby -EUTF-8 - "$repo" "$mode" "${#worktree_targets[@]}" ${worktree_targets
 require "yaml"
 require "json"
 require "open3"
+require "pathname"
 
 def run(*args)
   out, _, status = Open3.capture3(*args)
@@ -159,14 +160,11 @@ def contained_in_base?(git, head, base_refs)
   base_refs.find { |ref, _| run(*git, "merge-base", "--is-ancestor", head, ref) }
 end
 
+# Git can retain different spellings of the same directory on a case-insensitive volume.
 def under_root?(path, roots)
-  real = canonical(path)
-  roots.any? { |dir| real == dir || real.start_with?(dir + "/") }
-end
-
-def contains_registered_worktree?(path, registered)
-  prefix = path.end_with?("/") ? path : "#{path}/"
-  registered.any? { |other| other != path && other.start_with?(prefix) }
+  Pathname.new(path).ascend.any? do |part|
+    roots.any? { |root| part.to_s == root || File.identical?(part, root) }
+  end
 end
 
 eligible = manual = managed = builds = deleted = unselected = refused = 0
@@ -218,7 +216,7 @@ trees.drop(1).each do |tree|
        "    PR: #{summary}",
        "    contained in base: #{in_base_text}"
 
-  if under_root?(path, t3_roots)
+  if under_root?(path_key, t3_roots)
     puts "    decision: clean up with the managing tool (not removed by this script)"
     managed += 1
     if selected
@@ -235,7 +233,7 @@ trees.drop(1).each do |tree|
     "locked (in use or marked to keep)"
   elsif !branch
     branch_ref ? "branch is not a local branch" : "no branch"
-  elsif contains_registered_worktree?(path_key, registered)
+  elsif registered.any? { |other| under_root?(File.dirname(other), [path_key]) }
     "contains another registered worktree"
   elsif !File.directory?(path)
     "path not found"

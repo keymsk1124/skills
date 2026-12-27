@@ -211,8 +211,15 @@ def check(request):
             if test.get(key) is not None and not isinstance(test[key], str):
                 raise Invalid(f"test {key} must be a string")
     ids = [t.get("id") for t in tests]
-    if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
+    if not all(isinstance(i, str) and i for i in ids):
         raise Invalid("each test needs a unique string id")
+    known = set(ids)
+    if len(known) != len(ids):
+        raise Invalid("each test needs a unique string id")
+    required = request.get("required_ids", [])
+    if not isinstance(required, list) or not all(
+            isinstance(i, str) and i in known for i in required):
+        raise Invalid("required_ids must be a list of known test ids")
     mapped = request.get("mapped")
     if mapped is not None and not (isinstance(mapped, list) and all(isinstance(g, str) for g in mapped)):
         raise Invalid("mapped must be a list of group names")
@@ -238,8 +245,10 @@ def check(request):
     purpose = request.get("purpose", "test-selection")
     if not isinstance(purpose, str) or not purpose.strip():
         raise Invalid("purpose must be a non-empty string")
-    return {"diff": diff, "tests": tests, "mapped": mapped, "template": template, "purpose": purpose,
-            "max_wait": max_wait, "threshold": float(threshold), "wide_floor": int(wide_floor)}
+    return {"diff": diff, "tests": tests, "mapped": mapped,
+            "required_ids": list(dict.fromkeys(required)),
+            "template": template, "purpose": purpose, "max_wait": max_wait,
+            "threshold": float(threshold), "wide_floor": int(wide_floor)}
 
 
 def same_path(left, right):
@@ -252,6 +261,11 @@ def changed_test_ids(req):
     paths = [file["path"] for file in req["diff"]["files"]]
     return {t["id"] for t in req["tests"]
             if isinstance(t.get("file"), str) and any(same_path(t["file"], path) for path in paths)}
+
+
+def required_ids(req):
+    """Ids the caller marked as required: always selected, whatever Decision answers."""
+    return set(req["required_ids"])
 
 
 def group_of(test):
@@ -330,10 +344,19 @@ def result(req, source, chosen, scores=None, *, reason=None, requests=0, wide=Fa
     }
 
 
-def fallback(req, reason, requests=0):
+def fallback(req, reason, requests=0, changed=None):
     """Return the project's own mapping when Decision cannot answer."""
     mapped, tests = req["mapped"], req["tests"]
-    chosen = {t["id"]: "changed_test_file" for t in tests if t["id"] in changed_test_ids(req)}
+    if changed is None:
+        changed = changed_test_ids(req)
+    required = required_ids(req)
+    chosen = {}
+    for test in tests:
+        tid = test["id"]
+        if tid in required:
+            chosen[tid] = "required"
+        elif tid in changed:
+            chosen[tid] = "changed_test_file"
     if mapped is None:
         chosen.update({t["id"]: "all" for t in tests if t["id"] not in chosen})
         source = "all"
@@ -345,48 +368,83 @@ def fallback(req, reason, requests=0):
     return result(req, source, chosen, reason=reason, requests=requests, wide=is_wide(req))
 
 
-def choose(req, scores, wide):
-    chosen = {tid: "changed_test_file" for tid in changed_test_ids(req)}
+def choose(req, scores, wide, changed=None):
+    if changed is None:
+        changed = changed_test_ids(req)
+    required = required_ids(req)
+    chosen = {}
     for test in req["tests"]:
-        if test["id"] not in chosen and scores[test["id"]][0] >= req["threshold"]:
-            chosen[test["id"]] = "probability"
+        tid = test["id"]
+        if tid in required:
+            chosen[tid] = "required"
+        elif tid in changed:
+            chosen[tid] = "changed_test_file"
+    for test in req["tests"]:
+        tid = test["id"]
+        if tid not in chosen and tid in scores and scores[tid][0] >= req["threshold"]:
+            chosen[tid] = "probability"
     if wide:
         every = "*" in req["mapped"]
         groups = {}
         for test in req["tests"]:
-            groups.setdefault(group_of(test), []).append(test["id"])
-        for group, ids in groups.items():
+            groups.setdefault(group_of(test), []).append(test)
+        fixed = required | changed if required else set()
+        for group, members in groups.items():
             if every or group in req["mapped"]:
-                for tid in sorted(ids, key=lambda i: -scores[i][0])[:req["wide_floor"]]:
-                    chosen.setdefault(tid, "wide_floor")
+                if required:
+                    need = max(0, req["wide_floor"] - sum(
+                        1 for test in members if test["id"] in fixed))
+                    candidates = [test for test in members if test["id"] in scores]
+                else:
+                    need = req["wide_floor"]
+                    candidates = members
+                for test in sorted(candidates, key=lambda t: -scores[t["id"]][0])[:need]:
+                    chosen.setdefault(test["id"], "wide_floor")
     return chosen
 
 
 def select(request):
     req = check(request)
     wide = is_wide(req)
-    if not req["tests"] or not req["diff"]["files"]:
+    required = required_ids(req)
+    if not req["tests"]:
         return result(req, "none", {}, wide=wide)
+    if not req["diff"]["files"]:
+        return result(req, "none", {t["id"]: "required" for t in req["tests"]
+                                    if t["id"] in required}, wide=wide)
+    changed = changed_test_ids(req)
+    fixed = {}
+    if required:
+        for test in req["tests"]:
+            tid = test["id"]
+            if tid in required:
+                fixed[tid] = "required"
+            elif tid in changed:
+                fixed[tid] = "changed_test_file"
+        if len(fixed) == len(req["tests"]):
+            return result(req, "none", fixed, wide=wide)
     client = load_client()
     if client is None:
-        return fallback(req, "missing_client")
+        return fallback(req, "missing_client", changed=changed)
     try:
         text = fit_diff(client, req["diff"], int(client.MAX_INPUT * DIFF_TOKEN_SHARE))
-        keyed = [(f"t{i}", question(t)) for i, t in enumerate(req["tests"])]
+        keyed = [(f"t{i}", question(t)) for i, t in enumerate(req["tests"])
+                 if t["id"] not in fixed]
         requests = pack(client, text, keyed)
     except client.Unavailable as exc:
-        return fallback(req, str(exc))
+        return fallback(req, str(exc), changed=changed)
     scores, sent = {}, 0
     for items in requests:
         reply = ask(client, {"purpose": req["purpose"], "input": text, "questions": dict(items)},
                     req["max_wait"])
         if reply.get("status") == "unavailable":
-            return fallback(req, reply.get("reason", "unavailable"), sent)
+            return fallback(req, reply.get("reason", "unavailable"), sent, changed=changed)
         sent += 1
         for key, _ in items:
             answer = reply["answers"][key]
             scores[req["tests"][int(key[1:])]["id"]] = (answer["noul"], answer["confidence"])
-    return result(req, "decision", choose(req, scores, wide), scores, requests=sent, wide=wide)
+    return result(req, "decision", choose(req, scores, wide, changed=changed),
+                  scores, requests=sent, wide=wide)
 
 
 def main(argv=None, stdin=None):

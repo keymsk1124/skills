@@ -14,7 +14,7 @@ Read `~/.agents/model-routing.yml` (`MODEL_ROUTING_CONFIG` overrides it). Run **
 
 ## 2. Choose the route
 
-Split independent deliverables by type of work. Give the user's explicit role, target or model priority over any Decision suggestion. Apply the steps below to the choices the user leaves open.
+Start with the scope and delegation decision set by the user, the project's workflow rules (`AGENTS.md`, etc.), and the current harness. When using [agent-workspace](../agent-workspace/SKILL.md), take the agreed split from its brief. Select a role and target for each assigned task. Honor the user's explicit choices of role, target, or model and retain all required approvals.
 
 When a design decision can be made before coding, settle it first as its own deliverable with a decision role (`judgment` in the example). Record the outcome in the issue or brief, then choose the role for the code from what remains undecided. A decision that only implementation work can settle stays with the code (`hard-problem` in the example). A defect starts in the defect role (`bug-fix` in the example) even while its cause or fix is open, and moves to `hard-problem` after two failed attempts. A settled change across many files is ordinary implementation.
 
@@ -22,8 +22,8 @@ Check `assist.mode` for each deliverable (`off`, `shadow` or `on`; `references/c
 
 Describe one task in your own words in one to three sentences. State the change or review scope, the expected number of files to edit and any open design decisions. For a review, say whether it is the final check. For example, “Review the parser diff for incorrect handling of empty input before integration. This is a read-only review of two files. The input format is fixed.”
 
-- With `decided_by=decision` (mode `on`), use `role` and apply `effort_delta` once within the policy limits. `delegate` indicates whether any delegation condition matches. Resolve each `null` field yourself. The user's directions and the project's workflow rules govern delegation.
-- With mode `off`, unsuitable input, an unavailable tool or `decided_by=agent`, take the first `roles` entry whose `when` matches the dominant work, or `defaults.role` if none match. Evaluate effort and delegation yourself.
+- With `decided_by=decision` (mode `on`), use `role` and apply `effort_delta` once within the policy limits. Resolve each `null` field yourself. The coordinator treats `delegate` and the file count as inputs to the project's delegation rules. The assignment stays within the agreed scope.
+- With mode `off`, unsuitable input, an unavailable tool or `decided_by=agent`, take the first `roles` entry whose `when` matches the dominant work, or `defaults.role` if none match. Evaluate effort yourself.
 - In mode `shadow`, `route` returns `decided_by=agent`, `assist=shadow` and usually a `record` ID. Decision's answers go only to a private log. Choose the role as with `decided_by=agent`, then run `python3 ~/.agents/skills/model-routing/scripts/assist.py record <record> <role>` with the role you chose when you write the `route:` line. Skip that step when `route` returned no `record`. A failed `record` never blocks the task.
 - Append `decided_by=decision p=<p>` or `decided_by=agent` to the `route:` line to identify who chose the role, and add `assist=shadow` when `route` returned `assist`. See `references/config.md` for the confidence rules, the shadow log and evaluation.
 

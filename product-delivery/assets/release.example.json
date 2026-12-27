@@ -1,0 +1,105 @@
+{
+  "note": "Fictional example: all names, versions, and evidence references are invented.",
+  "feature": "Restore saved searches on revisit",
+  "version": "1.4.0",
+  "requirements_version": "req-1.4",
+  "target": "production web",
+  "goal": "Returning users can reopen a saved search and see the same filters and results.",
+  "acceptance": [
+    {
+      "id": "AC1",
+      "criterion": "A returning user opens a saved search and sees the same filters and result set."
+    }
+  ],
+  "required_checks": [
+    {
+      "id": "unit-tests",
+      "acceptance": ["AC1"]
+    },
+    {
+      "id": "browser-flow",
+      "acceptance": ["AC1"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "unit-tests",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/unit",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Unit tests run against the same source revision in CI and do not depend on production configuration or data."
+      }
+    },
+    {
+      "id": "browser-flow",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "staging web",
+      "status": "passed",
+      "evidence": "staging/run-1042/browser-flow",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Staging serves the same build with the same saved-search fixtures; only the host and telemetry endpoints differ, and this flow uses neither."
+      }
+    }
+  ],
+  "review": {
+    "version": "1.4.0",
+    "requirements_version": "req-1.4",
+    "depth": "M",
+    "independent": true,
+    "conclusion": "pass",
+    "evidence": "review/ticket-18",
+    "reason": "Reads existing saved search settings only; it changes no permissions and writes no persistent data."
+  },
+  "open_major_issues": [],
+  "readiness": {
+    "authority": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "production web",
+      "approved_by": "Release manager",
+      "evidence": "change/CHG-7"
+    },
+    "environment": "production web",
+    "environment_ready": true,
+    "recovery": "Redeploy build 1.3.2",
+    "stop": "Disable feature flag saved_search_restore"
+  },
+  "release": {
+    "version": "1.4.0",
+    "target": "production web",
+    "released_at": "2025-01-15T10:00:00Z",
+    "evidence": "deploy/log-55",
+    "smoke": {
+      "version": "1.4.0",
+      "target": "production web",
+      "status": "passed",
+      "evidence": "smoke/run-55"
+    }
+  },
+  "observation": {
+    "version": "1.4.0",
+    "target": "production web",
+    "metric": "Share of returning sessions that restore a saved search",
+    "direction": "at_least",
+    "target_value": 70,
+    "measured_value": 34,
+    "unit": "%",
+    "measured_at": "2025-01-22",
+    "evidence": "analytics/query-9",
+    "result": "not_met",
+    "stop_condition_met": false,
+    "decision": "fix",
+    "decision_reason": "Restoration is below the 70% target, so keep the feature flag off and fix the result-set mismatch.",
+    "decision_evidence": "review/2025-01-23"
+  }
+}

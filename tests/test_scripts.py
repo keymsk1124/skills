@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -22,12 +23,485 @@ SCAN_DELTA = ROOT / 'fresh-doc-audit/scripts/scan_delta.sh'
 
 
 ROUTING = ROOT / 'model-routing'
+DELIVERY_ASSETS = ROOT / 'product-delivery/assets'
 
 sys.path.insert(0, str(ROUTING / 'scripts'))
 sys.path.insert(0, str(ROOT / 'decision-check/scripts'))
+sys.path.insert(0, str(ROOT / 'product-delivery/scripts'))
 import assist
 import decision_check
+import delivery_view
 import route_eval
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="skill home ")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.agents = self.home / '.agents/skills'
+        self.claude = self.home / '.claude/skills'
+
+    def install(self, *args, code=0):
+        result = subprocess.run([ROOT / 'install.sh', *args], cwd=self.home,
+                                env=dict(os.environ, HOME=str(self.home)), capture_output=True, text=True)
+        self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_both_link_layers_survive_reinstall_and_uninstall_cleanly(self):
+        self.install()
+        self.install()
+        for skill in ROOT.glob('*/SKILL.md'):
+            for store in (self.agents, self.claude):
+                link = store / skill.parent.name
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(link.resolve(), skill.parent)
+        self.install('--uninstall')
+        for store in (self.agents, self.claude):
+            self.assertEqual(list(store.iterdir()), [])
+
+    def test_installed_checker_rejects_evidence_after_requirements_change(self):
+        self.install()
+        skill = self.claude / 'product-delivery'
+        record = json.loads((skill / 'assets/release.example.json').read_text())
+        record['requirements_version'] += '-revised'
+        path = self.home / 'revised.json'
+        path.write_text(json.dumps(record))
+        check = subprocess.run([sys.executable, skill / 'scripts/delivery.py', 'check', path,
+                                '--stage', 'ready'], cwd=self.home, text=True, capture_output=True)
+        self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
+        self.assertFalse(json.loads(check.stdout)['ok'])
+
+    def test_reuse_note_does_not_transfer_human_approval_to_a_new_candidate(self):
+        self.install()
+        skill = self.agents / 'product-delivery'
+        record = json.loads((skill / 'assets/release.example.json').read_text())
+        record['review'].update(depth='H', reason='Persistent data migration', human_approval={
+            'version': '1.3.9', 'requirements_version': 'req-1.3', 'approved': True,
+            'approver': 'Reviewer', 'evidence': 'review/older-candidate',
+            'reuse': {'version': record['version'], 'requirements_version': record['requirements_version'],
+                      'reason': 'The implementation looks similar.'},
+        })
+        path = self.home / 'new-candidate.json'
+        path.write_text(json.dumps(record))
+        check = subprocess.run([sys.executable, skill / 'scripts/delivery.py', 'check', path,
+                                '--stage', 'ready'], cwd=self.home, text=True, capture_output=True)
+        self.assertEqual(check.returncode, 1, check.stdout + check.stderr)
+        self.assertIn('review.human_approval', json.dumps(json.loads(check.stdout)['problems']))
+
+    def test_installed_cleanup_keeps_drafts_in_a_nested_worktree(self):
+        self.check_worktree_containment('outer')
+
+    def test_installed_cleanup_respects_volume_case_sensitivity(self):
+        self.check_worktree_containment('OuTeR')
+
+    def check_worktree_containment(self, inner_parent_name):
+        self.install()
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
+        repo = self.home / 'repo'
+        outer = self.home / 'outer'
+        inner_parent = self.home / inner_parent_name
+        inner = inner_parent / '.worktrees/inner'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', repo], env=env, check=True)
+
+        def git(*args):
+            subprocess.run(['git', '-C', repo, *args], env=env, check=True, capture_output=True)
+
+        (repo / '.gitignore').write_text('.worktrees/\n')
+        git('add', '.gitignore')
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base')
+        git('worktree', 'add', '-qb', 'outer', outer)
+        git('worktree', 'add', '-qb', 'inner', inner)
+        nested = outer.samefile(inner_parent)
+        draft = inner / 'draft'
+        draft.write_text('work in progress')
+        script = self.claude / 'agent-workspace/scripts/cleanup.sh'
+        result = subprocess.run([script, '--repo', repo, '--delete', '--worktree', outer],
+                                env=env, cwd=self.home, capture_output=True, text=True)
+        if nested:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            git('show-ref', '--verify', '--quiet', 'refs/heads/outer')
+        else:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse(outer.exists())
+        self.assertEqual(draft.read_text(), 'work in progress')
+        git('show-ref', '--verify', '--quiet', 'refs/heads/inner')
+
+    def test_installed_cleanup_preserves_unselected_and_base_worktrees(self):
+        self.install()
+        env = dict(PATH=os.environ['PATH'], HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
+        repo = self.home / 'repo'
+        subprocess.run(['git', 'init', '-q', '-b', 'main', repo], env=env, check=True)
+
+        def git(*args):
+            subprocess.run(['git', '-C', repo, *args], env=env, check=True, capture_output=True)
+
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '--allow-empty', '-qm', 'base')
+        git('switch', '-qc', 'side')
+        git('worktree', 'add', '-q', self.home / 'base', 'main')
+        git('worktree', 'add', '-qb', 'parallel', self.home / 'parallel')
+        script = self.agents / 'agent-workspace/scripts/cleanup.sh'
+        result = subprocess.run([script, '--repo', repo, '--delete'], env=env,
+                                cwd=self.home, capture_output=True, text=True)
+        for path, branch in [('base', 'main'), ('parallel', 'parallel')]:
+            self.assertTrue((self.home / path / '.git').is_file(), result.stdout + result.stderr)
+            git('show-ref', '--verify', '--quiet', 'refs/heads/' + branch)
+
+    def test_existing_local_skill_is_preserved_and_not_linked_into_another_harness(self):
+        local = self.agents / 'model-routing'
+        local.mkdir(parents=True)
+        note = local / 'SKILL.md'
+        note.write_text('local copy')
+        foreign = self.claude / 'review-policy'
+        foreign.parent.mkdir(parents=True)
+        foreign.symlink_to(local)
+        self.install(code=1)
+        self.assertFalse((self.claude / local.name).is_symlink())
+        self.install('--uninstall')
+        self.assertEqual(note.read_text(), 'local copy')
+        self.assertTrue(foreign.is_symlink())
+        self.assertEqual(foreign.resolve(), local.resolve())
+
+
+class DeliveryViewReviewRegressions(unittest.TestCase):
+    def load(self, name):
+        return json.loads((DELIVERY_ASSETS / name).read_text(encoding='utf-8'))
+
+    def render_all(self, record):
+        for fmt in ('markdown', 'html'):
+            for lang in ('ja', 'en'):
+                yield fmt, lang, delivery_view.render(record, fmt, lang)
+
+    def summary_text(self, fmt, lang, text):
+        if fmt == 'markdown':
+            heading = '## 現在地と判断' if lang == 'ja' else '## Current status and judgment'
+            body = text.split(heading, 1)[1]
+            return body.split('\n## ', 1)[0]
+        label = '現在地と判断' if lang == 'ja' else 'Current status and judgment'
+        start = text.index('<section aria-label="%s">' % label)
+        return text[start:text.index('</section>', start)]
+
+    def html_section(self, document, section_id):
+        start = document.index('<section id="%s"' % section_id)
+        return document[start:document.index('</section>', start)]
+
+    def test_review_human_and_authority_show_scope_and_mismatches(self):
+        record = self.load('handoff.example.json')
+        record['review']['version'] = '1.3.9'
+        record['review']['requirements_version'] = 'req-old-1'
+        record['review']['human_approval']['version'] = '1.2.8'
+        record['review']['human_approval']['requirements_version'] = 'req-old-2'
+        record['readiness']['authority'].update(
+            version='1.3.7',
+            requirements_version='req-old-3',
+            target='staging web',
+        )
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                summary = self.summary_text(fmt, lang, text)
+                for actual in (
+                    '1.3.9', 'req-old-1', '1.2.8', 'req-old-2',
+                    '1.3.7', 'req-old-3', 'staging web',
+                ):
+                    self.assertIn(actual, summary)
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                self.assertGreaterEqual(summary.count(mismatch), 7)
+                self.assertIn(record['version'], summary)
+                self.assertIn(record['requirements_version'], summary)
+                self.assertIn(record['target'], summary)
+
+        example = self.load('handoff.example.json')
+        example['review']['version'] = '1.3.9'
+        example['review']['human_approval']['version'] = '1.3.9'
+        example['readiness']['authority']['target'] = 'staging web'
+        for lang in ('ja', 'en'):
+            with self.subTest(detail_lang=lang):
+                document = delivery_view.render(example, 'html', lang)
+                review = self.html_section(document, 'fact-review')
+                release = self.html_section(document, 'fact-release-section')
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                self.assertIn('1.3.9', review)
+                self.assertIn(mismatch, review)
+                self.assertIn('staging web', release)
+                self.assertIn(mismatch, release)
+
+    def test_review_and_authority_show_missing_scope_explicitly(self):
+        record = {
+            'schema_version': 1,
+            'id': 'P1',
+            'feature': 'Probe',
+            'goal': 'Check missing scope.',
+            'version': '1.0.0',
+            'requirements_version': 'req-1',
+            'target': 'production',
+            'review': {
+                'depth': 'M',
+                'conclusion': 'pass',
+                'independent': True,
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            'readiness': {
+                'authority': {
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+            'handoffs': [
+                {
+                    'id': 'h1',
+                    'stage': 'verify',
+                    'owner': 'Verifier',
+                    'status': 'done',
+                    'inputs': [],
+                    'outputs': ['/review'],
+                }
+            ],
+        }
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                summary = self.summary_text(fmt, lang, text)
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                self.assertGreaterEqual(summary.count(missing), 7)
+
+    def test_missing_authority_target_in_reproduction_is_shown(self):
+        for name in ('handoff.example.json', 'handoff.example.ja.json'):
+            record = self.load(name)
+            record['handoffs'] = record['handoffs'][:4]
+            record.pop('release', None)
+            record.pop('observation', None)
+            record.pop('target', None)
+            record['readiness']['authority'].pop('target', None)
+            for fmt, lang, text in self.render_all(record):
+                with self.subTest(name=name, fmt=fmt, lang=lang):
+                    summary = self.summary_text(fmt, lang, text)
+                    missing = '未記録' if lang == 'ja' else 'Not recorded'
+                    target_label = '公開先' if lang == 'ja' else 'Release target'
+                    if fmt == 'markdown':
+                        marker = (
+                            '**公開許可:**' if lang == 'ja'
+                            else '**Release authority:**'
+                        )
+                        line = next(
+                            row for row in summary.splitlines() if marker in row
+                        )
+                        self.assertIn(target_label, line)
+                        self.assertIn(missing, line)
+                    else:
+                        self.assertIn(target_label, summary)
+                        self.assertIn(missing, summary)
+                        detail = self.html_section(text, 'fact-release-section')
+                        self.assertIn(target_label, detail)
+                        self.assertIn(missing, detail)
+
+    def test_decisions_with_absent_scope_show_missing_coverage(self):
+        record = {
+            'schema_version': 1,
+            'id': 'D1',
+            'feature': 'Probe',
+            'goal': 'Check absent scope.',
+            'review': {
+                'depth': 'H',
+                'independent': True,
+                'conclusion': 'pass',
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            'readiness': {
+                'authority': {
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+            'handoffs': [
+                {
+                    'id': 'h1',
+                    'stage': 'verify',
+                    'owner': 'Verifier',
+                    'status': 'done',
+                    'inputs': [],
+                    'outputs': ['/review'],
+                }
+            ],
+        }
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                summary = self.summary_text(fmt, lang, text)
+                self.assertGreaterEqual(summary.count(missing), 7)
+                if fmt == 'html':
+                    review = self.html_section(text, 'fact-review')
+                    release = self.html_section(text, 'fact-release-section')
+                    self.assertGreaterEqual(review.count(missing), 4)
+                    self.assertGreaterEqual(release.count(missing), 3)
+
+    def test_exemption_empty_entries_and_matching_scope_stay_compact(self):
+        exempt = self.load('handoff.minimal.json')
+        exempt.update(version='1.0.0', requirements_version='req-1')
+        exempt['review'] = {
+            'exempt': {
+                'category': 'typo',
+                'reason': 'Only fixes a spelling mistake.',
+            }
+        }
+        for fmt, lang, text in self.render_all(exempt):
+            with self.subTest(case='exempt', fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                self.assertNotIn(missing, self.summary_text(fmt, lang, text))
+                if fmt == 'html':
+                    review = self.html_section(text, 'fact-review')
+                    self.assertNotIn(missing, review)
+
+        empty = self.load('handoff.minimal.json')
+        empty.update(
+            version='1.0.0',
+            requirements_version='req-1',
+            target='production',
+            review={},
+            readiness={'authority': {}},
+        )
+        minimal = self.load('handoff.minimal.json')
+        for label, record in (('empty', empty), ('minimal', minimal)):
+            for fmt, lang, text in self.render_all(record):
+                with self.subTest(case=label, fmt=fmt, lang=lang):
+                    missing = '未記録' if lang == 'ja' else 'Not recorded'
+                    self.assertNotIn(missing, self.summary_text(fmt, lang, text))
+                    if fmt == 'html':
+                        for section_id in ('fact-review', 'fact-release-section'):
+                            if ('<section id="%s"' % section_id) in text:
+                                section = self.html_section(text, section_id)
+                                self.assertNotIn(missing, section)
+
+        matching = self.load('handoff.minimal.json')
+        matching.update(
+            version='1.0.0',
+            requirements_version='req-1',
+            target='production',
+            review={
+                'version': '1.0.0',
+                'requirements_version': 'req-1',
+                'depth': 'M',
+                'conclusion': 'pass',
+                'independent': True,
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'version': '1.0.0',
+                    'requirements_version': 'req-1',
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            readiness={
+                'authority': {
+                    'version': '1.0.0',
+                    'requirements_version': 'req-1',
+                    'target': 'production',
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+        )
+        for fmt, lang, text in self.render_all(matching):
+            with self.subTest(case='matching', fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                summary = self.summary_text(fmt, lang, text)
+                self.assertNotIn(missing, summary)
+                self.assertNotIn(mismatch, summary)
+                self.assertIn('1.0.0', summary)
+                self.assertIn('req-1', summary)
+                self.assertIn('production', summary)
+
+    def test_missing_required_check_remains_visible_with_existing_results(self):
+        cases = (
+            ('handoff.example.json', 'en', '## Checks', 'Passed', 'Not recorded'),
+            ('handoff.example.ja.json', 'ja', '## 検証', '合格', '未記録'),
+        )
+        for name, lang, heading, passed, missing in cases:
+            record = self.load(name)
+            record['checks'] = [
+                item for item in record['checks'] if item.get('id') != 'browser-flow'
+            ]
+            with self.subTest(lang=lang, fmt='markdown'):
+                text = delivery_view.render(record, 'markdown', lang)
+                section = text.split(heading, 1)[1].split('\n## ', 1)[0]
+                self.assertIn('unit-tests', section)
+                self.assertIn(passed, section)
+                self.assertIn('browser-flow', section)
+                self.assertIn(missing, section)
+            with self.subTest(lang=lang, fmt='html'):
+                document = delivery_view.render(record, 'html', lang)
+                section = self.html_section(document, 'fact-checks')
+                self.assertIn('unit-tests', section)
+                self.assertIn(passed, section)
+                self.assertIn('browser-flow', section)
+                self.assertIn(missing, section)
+
+    def test_single_field_result_keeps_key_in_both_views(self):
+        for fmt in ('markdown', 'html'):
+            outputs = {}
+            for key in ('failed', 'passed'):
+                record = self.load('handoff.minimal.json')
+                record['handoffs'][0]['stage'] = 'verify'
+                record['result'] = {key: 1}
+                text = delivery_view.render(record, fmt, 'en')
+                self.assertIn(key, text)
+                self.assertIn('1', text)
+                outputs[key] = text
+            with self.subTest(fmt=fmt):
+                self.assertNotEqual(outputs['failed'], outputs['passed'])
+
+    def test_record_id_pointer_links_to_existing_destination(self):
+        record = self.load('handoff.minimal.json')
+        record['handoffs'][0]['inputs'].append('/id')
+        for lang in ('ja', 'en'):
+            with self.subTest(lang=lang):
+                document = delivery_view.render(record, 'html', lang)
+                ids = set(re.findall(r'id="([^"]+)"', document))
+                links = re.findall(
+                    r'<a href="#([^"]+)" title="/id">', document
+                )
+                self.assertTrue(links)
+                for target in links:
+                    self.assertIn(target, ids)
+                for target in re.findall(r'href="#([^"]+)"', document):
+                    self.assertIn(target, ids)
+
+    def test_view_body_wraps_long_references_everywhere(self):
+        document = delivery_view.render(
+            self.load('handoff.minimal.json'), 'html', 'en'
+        )
+        css = document.split('<style>', 1)[1].split('</style>', 1)[0]
+        body = re.search(r'(?:^|[},])\s*body\s*\{([^}]*)\}', css)
+        self.assertIsNotNone(body)
+        self.assertIn('overflow-wrap:anywhere', body.group(1))
+
+    def test_brief_reserves_target_for_release_environment(self):
+        english = (
+            ROOT / 'agent-workspace/references/brief-common.md'
+        ).read_text(encoding='utf-8')
+        japanese = (
+            ROOT / 'agent-workspace/references/brief-common.ja.md'
+        ).read_text(encoding='utf-8')
+        for marker in ('`scope.base`', '`scope.commit`'):
+            self.assertIn(marker, english)
+            self.assertIn(marker, japanese)
+        self.assertIn('`target` (release environment)', english)
+        self.assertNotIn('`target` (base branch', english)
+        self.assertIn('`target`（公開先の環境）', japanese)
+        self.assertNotIn('`target`（取り込み先のブランチ', japanese)
 
 
 class ModelRouting(unittest.TestCase):

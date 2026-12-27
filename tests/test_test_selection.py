@@ -278,6 +278,300 @@ class Splitting(unittest.TestCase):
         self.assertEqual((result['source'], result['fallback_reason']), ('mapped', 'split_required'))
 
 
+class RequiredTests(unittest.TestCase):
+    def ids(self, result, key='selected'):
+        return [entry['id'] for entry in result[key]]
+
+    def test_required_ids_are_selected_even_at_low_probability(self):
+        calls = []
+
+        def fake(client, payload, max_wait):
+            calls.append(payload)
+            return reply(payload, {'testAdd': 0.7})
+
+        with patch.object(select_tests, 'ask', fake):
+            result = select_tests.select(request(required_ids=['UI/Profile/testRows'], threshold=0.4))
+        self.assertEqual(self.ids(result), ['UI/Cart/testAdd', 'UI/Profile/testRows'])
+        self.assertEqual(result['selected'][1], {'id': 'UI/Profile/testRows', 'why': 'required'})
+        self.assertEqual(self.ids(result, 'skipped'), ['UI/Cart/testCancel', 'UI/Search/testCrop'])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls[0]['questions']), 3)
+        self.assertTrue(all('UI/Profile/testRows' not in q['instructions']
+                            for q in calls[0]['questions'].values()))
+
+    def test_required_ids_survive_unavailable_decision_and_missing_client(self):
+        unavailable = {'status': 'unavailable', 'reason': 'busy'}
+        with patch.object(select_tests, 'ask', return_value=unavailable):
+            result = select_tests.select(request(mapped=['Cart', 'Search'],
+                                                  required_ids=['UI/Profile/testRows']))
+        self.assertEqual((result['source'], result['fallback_reason']), ('mapped', 'busy'))
+        self.assertEqual(self.ids(result), ['UI/Cart/testAdd', 'UI/Cart/testCancel',
+                                            'UI/Search/testCrop', 'UI/Profile/testRows'])
+        self.assertEqual(result['selected'][-1]['why'], 'required')
+        self.assertEqual({e['why'] for e in result['selected'][:3]}, {'mapped'})
+        with patch.object(select_tests, 'ask', return_value=unavailable):
+            empty = select_tests.select(request(mapped=[], required_ids=['UI/Profile/testRows']))
+        self.assertEqual((empty['source'], self.ids(empty)), ('mapped', ['UI/Profile/testRows']))
+        with patch.object(select_tests, 'load_client', return_value=None):
+            missing = select_tests.select(request(mapped=None, required_ids=['UI/Profile/testRows']))
+        self.assertEqual((missing['source'], missing['fallback_reason']), ('all', 'missing_client'))
+        self.assertEqual(len(missing['selected']), 4)
+        self.assertEqual(missing['selected'][-1]['why'], 'required')
+
+    def test_required_ids_are_selected_with_an_empty_diff_without_asking(self):
+        with patch.object(select_tests, 'ask') as ask:
+            result = select_tests.select(request(
+                diff={'files': []},
+                required_ids=['UI/Search/testCrop', 'UI/Cart/testAdd']))
+        ask.assert_not_called()
+        self.assertEqual(result['source'], 'none')
+        self.assertEqual(self.ids(result), ['UI/Cart/testAdd', 'UI/Search/testCrop'])
+        self.assertEqual({e['why'] for e in result['selected']}, {'required'})
+        self.assertEqual(self.ids(result, 'skipped'), ['UI/Cart/testCancel', 'UI/Profile/testRows'])
+        self.assertEqual(result['args'], ['UI/Cart/testAdd', 'UI/Search/testCrop'])
+        self.assertEqual(result['counts'], {'tests': 4, 'selected': 2, 'requests': 0})
+
+    def test_all_tests_required_skips_the_external_call(self):
+        every = [t['id'] for t in tests()]
+        with patch.object(select_tests, 'ask') as ask:
+            result = select_tests.select(request(required_ids=every))
+        ask.assert_not_called()
+        self.assertEqual(result['source'], 'none')
+        self.assertEqual(self.ids(result), every)
+        self.assertEqual({e['why'] for e in result['selected']}, {'required'})
+        self.assertEqual(result['counts'], {'tests': 4, 'selected': 4, 'requests': 0})
+        self.assertEqual(result['args'], every)
+
+    def test_required_ids_keep_input_order_and_are_not_duplicated(self):
+        diff = {'files': [{'path': 'UITests/Cart.swift'}]}
+        result = self.run_with(
+            {'testAdd': 0.9, 'testCrop': 0.9},
+            diff=diff,
+            mapped=['Cart', 'Search'],
+            required_ids=['UI/Cart/testCancel', 'UI/Search/testCrop', 'UI/Search/testCrop'],
+            arg_template='-only-testing:{id}')
+        self.assertEqual(self.ids(result), ['UI/Cart/testAdd', 'UI/Cart/testCancel', 'UI/Search/testCrop'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {
+            'UI/Cart/testAdd': 'changed_test_file',
+            'UI/Cart/testCancel': 'required',
+            'UI/Search/testCrop': 'required',
+        })
+        self.assertEqual(result['args'], [
+            '-only-testing:UI/Cart/testAdd',
+            '-only-testing:UI/Cart/testCancel',
+            '-only-testing:UI/Search/testCrop',
+        ])
+        self.assertEqual(len(result['selected']), len(set(self.ids(result))))
+        self.assertTrue(all('p' not in entry and 'confidence' not in entry
+                            for entry in result['selected']))
+
+    def test_fixed_tests_are_not_sent_and_only_candidates_are_asked(self):
+        many = [{'id': f'T{i:03d}', 'file': f'check{i:03d}.py', 'group': f'G{i % 10}'}
+                for i in range(100)]
+        required = [t['id'] for t in many[:80]]
+        req = {'diff': {'files': [{'path': 'check081.py'}, {'path': 'app/routes.py'}]},
+               'mapped': [], 'tests': many, 'required_ids': required}
+        payloads = []
+
+        def fake(client, payload, max_wait):
+            payloads.append(payload)
+            return reply(payload, {})
+
+        with patch.object(select_tests, 'ask', fake):
+            result = select_tests.select(req)
+        self.assertEqual(sum(len(p['questions']) for p in payloads), 19)
+        fixed = set(required) | {'T081'}
+        asked = [q['instructions'] for p in payloads for q in p['questions'].values()]
+        for tid in fixed:
+            self.assertNotIn(tid, '\n'.join(asked))
+        for test in many:
+            if test['id'] not in fixed:
+                self.assertIn(test['id'], '\n'.join(asked))
+        self.assertEqual(self.ids(result), [t['id'] for t in many if t['id'] in fixed])
+        for entry in result['selected']:
+            self.assertNotIn('p', entry)
+            self.assertNotIn('confidence', entry)
+            expected = 'required' if entry['id'] in required else 'changed_test_file'
+            self.assertEqual(entry['why'], expected)
+        self.assertEqual(len(result['skipped']), 19)
+        self.assertTrue(all(e['p'] == 0.1 and e['confidence'] == 0.9 for e in result['skipped']))
+        self.assertEqual(result['counts'], {'tests': 100, 'selected': 81, 'requests': 1})
+
+    def test_no_candidates_after_fixed_needs_no_external_call(self):
+        diff = {'files': [{'path': 'UITests/Cart.swift'}]}
+        with patch.object(select_tests, 'load_client') as load, \
+                patch.object(select_tests, 'ask') as ask:
+            result = select_tests.select(request(
+                diff=diff, required_ids=['UI/Search/testCrop', 'UI/Profile/testRows']))
+        load.assert_not_called()
+        ask.assert_not_called()
+        self.assertEqual(result['source'], 'none')
+        self.assertEqual(self.ids(result), ['UI/Cart/testAdd', 'UI/Cart/testCancel',
+                                            'UI/Search/testCrop', 'UI/Profile/testRows'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {
+            'UI/Cart/testAdd': 'changed_test_file',
+            'UI/Cart/testCancel': 'changed_test_file',
+            'UI/Search/testCrop': 'required',
+            'UI/Profile/testRows': 'required',
+        })
+        self.assertTrue(all('p' not in e and 'confidence' not in e for e in result['selected']))
+        self.assertEqual(result['counts']['requests'], 0)
+
+    def test_omitted_or_empty_required_ids_keep_sending_every_test(self):
+        diff = {'files': [{'path': 'UITests/Cart.swift'}]}
+        results = []
+        for extra in ({}, {'required_ids': []}):
+            payloads = []
+
+            def fake(client, payload, max_wait):
+                payloads.append(payload)
+                return reply(payload, {'testAdd': 0.9})
+
+            with patch.object(select_tests, 'ask', fake):
+                results.append(select_tests.select(request(diff=diff, **extra)))
+            questions = [q for p in payloads for q in p['questions'].values()]
+            self.assertEqual(len(questions), 4)
+            self.assertTrue(all(t['id'] in '\n'.join(q['instructions'] for q in questions)
+                                for t in tests()))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(self.ids(results[0]), ['UI/Cart/testAdd', 'UI/Cart/testCancel'])
+        self.assertTrue(all('p' in e and 'confidence' in e for e in results[0]['selected']))
+
+    def test_wide_floor_is_already_met_by_fixed_tests(self):
+        custom = [
+            {'id': 'T/F1', 'file': 'UITests/G.swift', 'group': 'G'},
+            {'id': 'T/F2', 'file': 'app/F.swift', 'group': 'G'},
+            {'id': 'T/A', 'file': 'app/A.swift', 'group': 'G'},
+            {'id': 'T/B', 'file': 'app/B.swift', 'group': 'G'},
+            {'id': 'T/C', 'file': 'app/C.swift', 'group': 'G'},
+        ]
+        diff = {'files': [{'path': 'UITests/G.swift'}, {'path': 'app/F.swift'}]}
+        result = self.run_with(
+            {'T/A': 0.9, 'T/B': 0.05, 'T/C': 0.04},
+            tests=custom, diff=diff, mapped=['G'], wide_floor=2,
+            required_ids=['T/F2'], threshold=0.4)
+        self.assertTrue(result['wide'])
+        self.assertEqual(self.ids(result), ['T/F1', 'T/F2', 'T/A'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {
+            'T/F1': 'changed_test_file',
+            'T/F2': 'required',
+            'T/A': 'probability',
+        })
+        self.assertTrue(all('p' not in e for e in result['selected'] if e['id'] in ('T/F1', 'T/F2')))
+        self.assertEqual(self.ids(result, 'skipped'), ['T/B', 'T/C'])
+
+    def test_wide_floor_fills_remaining_slots_from_top_candidates(self):
+        custom = [
+            {'id': 'T/F', 'file': 'app/F.swift', 'group': 'G'},
+            {'id': 'T/A', 'file': 'app/A.swift', 'group': 'G'},
+            {'id': 'T/B', 'file': 'app/B.swift', 'group': 'G'},
+            {'id': 'T/C', 'file': 'app/C.swift', 'group': 'G'},
+            {'id': 'T/D', 'file': 'app/D.swift', 'group': 'G'},
+        ]
+        result = self.run_with(
+            {'T/A': 0.6, 'T/B': 0.5, 'T/C': 0.1, 'T/D': 0.05},
+            tests=custom, mapped=['G'], wide_floor=3,
+            required_ids=['T/F'], threshold=0.8)
+        self.assertEqual(self.ids(result), ['T/F', 'T/A', 'T/B'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {'T/F': 'required', 'T/A': 'wide_floor', 'T/B': 'wide_floor'})
+        self.assertEqual(self.ids(result, 'skipped'), ['T/C', 'T/D'])
+
+    def test_wide_floor_uses_threshold_and_counts_only_the_missing_slots(self):
+        custom = [
+            {'id': 'T/F', 'file': 'app/F.swift', 'group': 'G'},
+            {'id': 'T/A', 'file': 'app/A.swift', 'group': 'G'},
+            {'id': 'T/B', 'file': 'app/B.swift', 'group': 'G'},
+            {'id': 'T/C', 'file': 'app/C.swift', 'group': 'G'},
+        ]
+        result = self.run_with(
+            {'T/A': 0.9, 'T/B': 0.1, 'T/C': 0.05},
+            tests=custom, mapped=['G'], wide_floor=2,
+            required_ids=['T/F'], threshold=0.4)
+        self.assertEqual(self.ids(result), ['T/F', 'T/A'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {'T/F': 'required', 'T/A': 'probability'})
+        self.assertEqual(self.ids(result, 'skipped'), ['T/B', 'T/C'])
+        self.assertEqual(result['selected'][1]['p'], 0.9)
+
+    def test_wide_floor_counts_a_changed_test_file_toward_the_group(self):
+        custom = [
+            {'id': 'T/F', 'file': 'UITests/G.swift', 'group': 'G'},
+            {'id': 'T/Q', 'file': 'app/Q.swift', 'group': 'H'},
+            {'id': 'T/A', 'file': 'app/A.swift', 'group': 'G'},
+            {'id': 'T/B', 'file': 'app/B.swift', 'group': 'G'},
+            {'id': 'T/H', 'file': 'app/H.swift', 'group': 'H'},
+        ]
+        result = self.run_with(
+            {'T/A': 0.05, 'T/B': 0.04, 'T/H': 0.05},
+            tests=custom, diff={'files': [{'path': 'UITests/G.swift'}]},
+            mapped=['G', 'H'], wide_floor=2, required_ids=['T/Q'], threshold=0.4)
+        self.assertEqual(self.ids(result), ['T/F', 'T/Q', 'T/A', 'T/H'])
+        reasons = {e['id']: e['why'] for e in result['selected']}
+        self.assertEqual(reasons, {
+            'T/F': 'changed_test_file',
+            'T/Q': 'required',
+            'T/A': 'wide_floor',
+            'T/H': 'wide_floor',
+        })
+        self.assertEqual(self.ids(result, 'skipped'), ['T/B'])
+
+    def test_fallback_computes_changed_test_ids_once(self):
+        many = [{'id': f'T{i:03d}', 'file': f'check{i:03d}.py', 'group': f'G{i % 10}'}
+                for i in range(100)]
+        req = {'diff': {'files': [{'path': 'check081.py'}, {'path': 'app/routes.py'}]},
+               'mapped': [], 'tests': many, 'required_ids': [t['id'] for t in many[:80]]}
+        with patch.object(select_tests, 'changed_test_ids',
+                          wraps=select_tests.changed_test_ids) as count:
+            with patch.object(select_tests, 'load_client', return_value=None):
+                result = select_tests.select(req)
+        self.assertEqual(count.call_count, 1)
+        self.assertEqual((result['source'], result['fallback_reason']), ('mapped', 'missing_client'))
+        self.assertEqual(len(result['selected']), 81)
+        with patch.object(select_tests, 'changed_test_ids',
+                          wraps=select_tests.changed_test_ids) as count:
+            with patch.object(select_tests, 'ask',
+                              return_value={'status': 'unavailable', 'reason': 'busy'}):
+                result = select_tests.select(req)
+        self.assertEqual(count.call_count, 1)
+        self.assertEqual((result['source'], result['fallback_reason']), ('mapped', 'busy'))
+        self.assertEqual(len(result['selected']), 81)
+        self.assertEqual(result['counts']['requests'], 0)
+
+    def test_required_ids_are_validation_errors_when_malformed_or_unknown(self):
+        bad = [
+            'UI/Cart/testAdd', 1, True, None, {}, [1], [None], [''], ['unknown'],
+            ['UI/Cart/testAdd', 'UI/Cart/missing'], ['testAdd'], ['ui/cart/testadd'],
+            [['UI/Cart/testAdd']], ['UI/Cart/testAdd '],
+        ]
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(select_tests.Invalid):
+                select_tests.check(request(required_ids=value))
+        with patch.object(select_tests, 'ask') as ask:
+            with self.assertRaises(select_tests.Invalid):
+                select_tests.select(request(required_ids=['UI/Cart/missing']))
+        ask.assert_not_called()
+
+    def test_valid_required_ids_are_accepted_and_default_to_empty(self):
+        req = select_tests.check(request(required_ids=['UI/Cart/testAdd', 'UI/Cart/testAdd']))
+        self.assertEqual(req['required_ids'], ['UI/Cart/testAdd'])
+        self.assertEqual(select_tests.check(request())['required_ids'], [])
+        self.assertEqual(select_tests.check(request(required_ids=[]))['required_ids'], [])
+
+    def run_with(self, values, **extra):
+        calls = []
+
+        def fake(client, payload, max_wait):
+            calls.append(payload)
+            return reply(payload, values)
+
+        with patch.object(select_tests, 'ask', fake):
+            return select_tests.select(request(**extra))
+
+
 class Validation(unittest.TestCase):
     def test_invalid_requests_are_reported(self):
         bad = [
@@ -497,6 +791,11 @@ class CommandLine(unittest.TestCase):
         for text in ('not json', '[]', json.dumps(request(tests='x'))):
             code, output = self.run_main([], text)
             self.assertEqual((code, output['status']), (2, 'invalid_request'))
+
+    def test_unknown_or_invalid_required_ids_exit_with_two(self):
+        for value in (['UI/Cart/missing'], 'UI/Cart/testAdd', [1], None):
+            code, output = self.run_main([], json.dumps(request(required_ids=value)))
+            self.assertEqual((code, output['status']), (2, 'invalid_request'), value)
 
     def test_overflowing_numbers_exit_with_two(self):
         for field in ('wide_floor', 'threshold', 'max_wait'):

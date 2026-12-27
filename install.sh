@@ -19,26 +19,33 @@ case "${1:-}" in
   *) echo "usage: $0 [--uninstall]" >&2; exit 2 ;;
 esac
 
+points_to_skill() {
+  [ -L "$1" ] && [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$2" ]
+}
+
 conflict=0
 mkdir -p "$AGENTS" "$CLAUDE"
 for skill in "$REPO"/*/SKILL.md; do
   name="$(basename "$(dirname "$skill")")"
-  # Each pair: link path, target to write, physical directory the link must resolve to.
-  for pair in "$AGENTS/$name|$REPO/$name" "$CLAUDE/$name|../../.agents/skills/$name"; do
-    link="${pair%%|*}" target="${pair#*|}"
-    ours=0
-    if [ -L "$link" ] && [ "$(cd "$link" 2>/dev/null && pwd -P)" = "$REPO/$name" ]; then
-      ours=1
-    fi
-    if [ "$mode" = uninstall ]; then
-      if [ "$ours" = 1 ]; then rm "$link"; echo "removed $link"; fi
-      continue
-    fi
-    if [ "$ours" = 1 ]; then
+  if [ "$mode" = uninstall ]; then
+    # Resolve the dependent link while its target in .agents still exists.
+    for link in "$CLAUDE/$name" "$AGENTS/$name"; do
+      if points_to_skill "$link" "$REPO/$name"; then
+        rm "$link"
+        echo "removed $link"
+      fi
+    done
+    continue
+  fi
+  target="$REPO/$name"
+  for link in "$AGENTS/$name" "$CLAUDE/$name"; do
+    if [ "$link" = "$CLAUDE/$name" ]; then target="../../.agents/skills/$name"; fi
+    if points_to_skill "$link" "$REPO/$name"; then
       continue
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "skip $link: exists and does not point to $REPO/$name" >&2
       conflict=1
+      break
     else
       ln -s "$target" "$link"
       echo "linked $link -> $target"

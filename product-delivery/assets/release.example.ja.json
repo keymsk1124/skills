@@ -1,0 +1,105 @@
+{
+  "note": "架空の例です。名前、版、証跡の参照先はすべて想像上のものです。",
+  "feature": "保存した検索条件を再訪時に復元する",
+  "version": "1.4.0",
+  "requirements_version": "req-1.4",
+  "target": "本番Webアプリ",
+  "goal": "再訪した利用者が、保存した検索条件を開いて同じ絞り込みと結果を見られる。",
+  "acceptance": [
+    {
+      "id": "AC1",
+      "criterion": "再訪した利用者が保存した検索条件を開くと、同じ絞り込みと結果一覧が表示される。"
+    }
+  ],
+  "required_checks": [
+    {
+      "id": "unit-tests",
+      "acceptance": ["AC1"]
+    },
+    {
+      "id": "browser-flow",
+      "acceptance": ["AC1"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "unit-tests",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/unit",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "本番Webアプリ",
+        "reason": "単体テストは同じソースの版をCIで実行し、本番の設定やデータに依存しない。"
+      }
+    },
+    {
+      "id": "browser-flow",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "ステージングWebアプリ",
+      "status": "passed",
+      "evidence": "staging/run-1042/browser-flow",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "本番Webアプリ",
+        "reason": "ステージングは同じビルドと同じ保存検索の固定データを使い、ホストと計測先だけが異なる。この操作はどちらも使わない。"
+      }
+    }
+  ],
+  "review": {
+    "version": "1.4.0",
+    "requirements_version": "req-1.4",
+    "depth": "M",
+    "independent": true,
+    "conclusion": "pass",
+    "evidence": "review/ticket-18",
+    "reason": "既存の保存済み検索設定を読み出すだけで、権限の変更も永続データの書き込みもしない。"
+  },
+  "open_major_issues": [],
+  "readiness": {
+    "authority": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "本番Webアプリ",
+      "approved_by": "リリース責任者",
+      "evidence": "change/CHG-7"
+    },
+    "environment": "本番Webアプリ",
+    "environment_ready": true,
+    "recovery": "ビルド1.3.2へ再デプロイする",
+    "stop": "機能フラグsaved_search_restoreを無効にする"
+  },
+  "release": {
+    "version": "1.4.0",
+    "target": "本番Webアプリ",
+    "released_at": "2025-01-15T10:00:00Z",
+    "evidence": "deploy/log-55",
+    "smoke": {
+      "version": "1.4.0",
+      "target": "本番Webアプリ",
+      "status": "passed",
+      "evidence": "smoke/run-55"
+    }
+  },
+  "observation": {
+    "version": "1.4.0",
+    "target": "本番Webアプリ",
+    "metric": "再訪セッションのうち保存した検索条件を復元できた割合",
+    "direction": "at_least",
+    "target_value": 70,
+    "measured_value": 34,
+    "unit": "%",
+    "measured_at": "2025-01-22",
+    "evidence": "analytics/query-9",
+    "result": "not_met",
+    "stop_condition_met": false,
+    "decision": "fix",
+    "decision_reason": "復元率が目標の70%を下回るため、機能フラグを無効のままにして結果一覧の不一致を修正する。",
+    "decision_evidence": "review/2025-01-23"
+  }
+}

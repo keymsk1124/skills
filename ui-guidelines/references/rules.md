@@ -37,9 +37,21 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 1-5. Avoid nested cards and turning everything into cards
 
-**Avoid:** Nesting a bordered card inside another bordered card. Laying out every information block as equal three-column cards with icons.
+**Avoid:** Nesting a bordered card inside another bordered card. Laying out every information block as equal three-column cards with icons. Adding redundant outlines around individual sections, rows, and values even outside nested cards.
 
-**Do instead:** First group with spacing, alignment, and 1px divider lines. Do not use cards for information that fits a list, table, or a single concrete example.
+**Do instead:** Start with whitespace, alignment, and type. Add 1px divider lines only when needed. Do not use cards for information that fits a list, table, or a single concrete example. Keep needed outlines on controls and visible focus rings.
+
+### 1-6. Keep one primary action per active task or view
+
+**Avoid:** Giving several actions equal primary visual weight in one active task or view. Forcing a primary button onto a view when no main action exists, or removing available actions just because the data is read-only.
+
+**Do instead:** Give at most one visually primary action per active task or view. For example, mark Send invoice as primary and keep Edit, Download, and Duplicate secondary. A view can have no primary button when there is no main action, and a read-only view can still offer actions such as Download.
+
+### 1-7. Align container width across screens and shared edges within a screen
+
+**Avoid:** Switching between related pages or tabs at the same viewport and seeing the container max width or horizontal insets change, or fixing the width in pixels so it breaks at other viewports. Misaligning shared edges of related headings, labels, inputs, columns, or actions within a screen.
+
+**Do instead:** Use a responsive container with the same maximum width and side insets across related pages and tabs at the same viewport. Within a screen, align shared edges of related headings, labels, inputs, columns, and actions to shared guides. Check the rendered result both across pages and within each screen.
 
 ## 2. Copywriting and visual signals
 
@@ -51,9 +63,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-2. Write plain, functional copy
 
-**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!"), action labels such as "Submit", "OK", or "Confirm" that leave the outcome unclear in context, and decorative ¶ or § symbols, unnecessary symbols, or affected punctuation in headings.
+**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!"), empty AI-sounding marketing filler such as "seamlessly", "unlock", or "supercharge", action labels such as "Submit", "OK", or "Confirm" that leave the outcome unclear in context, and decorative ¶ or § symbols, unnecessary symbols, or affected punctuation in headings.
 
-**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files"). For action buttons, make the action explicit and name the object when needed so the result is clear from the label (for example, "Send invitation", "Create term", "Archive class"). A label such as "Save" is clear when context already establishes the action and object. Keep symbols and notation that are natural to the language or carry meaning.
+**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files"). Rewrite empty AI-sounding filler into a specific action or outcome while keeping the useful context (for example, rewrite "Seamlessly manage your files" as "Upload and organize files"). Keep words such as "Unlock" when they name the action, as in "Unlock account". For action buttons, make the action explicit and name the object when needed so the result is clear from the label (for example, "Send invitation", "Create term", "Archive class"). A label such as "Save" is clear when context already establishes the action and object. Keep symbols and notation that are natural to the language or carry meaning.
 
 ### 2-3. Use badges only for exceptions
 
@@ -61,17 +73,23 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 **Do instead:** Remove badges for normal, healthy states and show badges only for exceptions that need attention or action (for example, Delayed / Error / Overdue). Use a live-status indicator such as a green dot or "Live" only for items confirmed as in progress, and remove it when the item is scheduled, ended, or unknown (for example, show the Join button and dot only on an ongoing call). Pair the indicator with wording or another cue beyond color. The visual contrast becomes clear and anomalies stand out at a glance.
 
-### 2-4. Do not use emoji or sparkle decorations as UI icons
+### 2-4. Do not use emoji or sparkle icons in UI controls
 
-**Avoid:** Replacing functional icons with emoji or overusing ✨.
+**Avoid:** Using emoji or sparkle icons as functional icons or action labels, including vector sparkle icons beside AI actions, or overusing ✨ as decoration.
 
-**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone.
+**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone. For actions, use clear verbs such as Summarize or Shorten instead of sparkle icons.
 
 ### 2-5. Do not add unsupported numbers or fake social proof
 
 **Avoid:** Embedding fabricated figures such as "10,000 companies adopted" or "99.8% satisfaction", unsupported customer counts, uptime rates, or speed multipliers, or generic catchphrases that still work with any competitor's name swapped in.
 
 **Do instead:** Use real data, treat unconfirmed places as explicit placeholders, and write facts and specifications specific to the product. Where no figure is available, show concrete features or usage examples clearly presented as samples (for example, an inventory list that shows the remaining quantity and whether to reorder).
+
+### 2-6. Use real photographs where users expect the real item
+
+**Avoid:** Faking a photo with CSS, SVG, or a drawing where users expect to see the actual item.
+
+**Do instead:** Use a relevant, actual photograph where users expect to see the real item, such as a listing. When no photo exists, show an explicit missing-photo placeholder or omit the photo area. Keep intentional illustrations outside this rule.
 
 ## 3. Interaction, state design, and performance
 
@@ -83,9 +101,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 3-2. Make entire list rows clickable
 
-**Avoid:** Making only a small "View" link at the right edge of a row clickable.
+**Avoid:** Making only a small "View" link at the right edge of a row clickable. Showing hover highlights, chevrons, or pointer cues on static rows that do not navigate.
 
-**Do instead:** Apply this to rows that have a destination or details. Put one link or button on the row's main text and extend its hit area over the whole row (for example, with an absolutely positioned `::after`), so the row works with both pointer and keyboard. Show that it is navigable with hover feedback and a restrained right-edge chevron (`>`). Place other actions in the row (such as delete or menu) as sibling controls above that area, never nested inside the link or button.
+**Do instead:** Apply this to rows that have a destination or details. Put one link or button on the row's main text and extend its hit area over the whole row (for example, with an absolutely positioned `::after`), so the row works with both pointer and keyboard. Highlight the whole interactive row on hover where supported and show a clearly visible keyboard focus indicator. Show that it is navigable with a restrained right-edge chevron (`>`) where appropriate. Place other actions in the row (such as delete or menu) as sibling controls above that area, never nested inside the link or button.
 
 ### 3-3. Use only one kind of skeleton, matching the actual structure
 
@@ -143,9 +161,9 @@ Define these roles once in the product's token system. Use the same roles across
 
 ### 4-2. Avoid default flashy palettes and assign colors by role
 
-**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), pale gray text on colored backgrounds, and meaningless use of multiple colors.
+**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), pale gray text on colored backgrounds, and meaningless color distinctions on equivalent rows, icons, or labels.
 
-**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. Preserve required focus indicators and stay compatible with higher-precedence design systems.
+**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. For status distinctions, keep equivalent rows, icons, and labels neutral and use color for a meaningful exception, such as an item due today, paired with a non-color cue such as text or an icon. Preserve required focus indicators and stay compatible with higher-precedence design systems.
 
 ### 4-3. Establish typographic hierarchy and readable numbers
 
@@ -155,6 +173,7 @@ Define these roles once in the product's token system. Use the same roles across
 - Use a small shared scale of sizes across the screen, reuse the same size for roles with similar purpose, and convey hierarchy with weight and spacing as well as size. Choose the number of sizes to fit the screen.
 - Give clear differences in size and weight to headings, body text, labels, and captions.
 - Keep body line height around `1.5` and line length in a readable range (about 65–75 characters for Western text; at most 40 for full-width text such as Japanese, the CJK limit in WCAG 1.4.8).
+- Use one locale-appropriate format for comparable dates, numbers, and monetary values on a screen, including separators, precision, unit and currency placement, and abbreviation. For example, use `Sep 8, 2025` and `$1,250.00` consistently in English, or `2025/09/08` and `¥1,250` in Japanese.
 - Apply `font-variant-numeric: tabular-nums` to amounts, counts, dates, and numbers in tables so digits align.
 
 ### 4-4. Restrain shadows, blur, and corner radius

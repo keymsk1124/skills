@@ -1,0 +1,367 @@
+{
+  "note": "架空の例です。名前、版、証跡の参照先はすべて想像上のものです。",
+  "schema_version": 1,
+  "id": "saved-search-restore-1.4.0",
+  "feature": "保存した検索条件を再訪時に復元する",
+  "version": "1.4.0",
+  "requirements_version": "req-1.4",
+  "target": "本番Webアプリ",
+  "goal": "再訪した利用者が、保存した検索条件を開いて同じ絞り込みと結果を見られる。",
+  "acceptance": [
+    {
+      "id": "AC1",
+      "criterion": "再訪した利用者が保存した検索条件を開くと、同じ絞り込みと結果一覧が表示される。"
+    }
+  ],
+  "problem": {
+    "observation": "再訪した利用者が保存検索を開くと名前しか残っておらず、期間・カテゴリ・並び順を入力し直している。",
+    "evidence": "定性的なサポート記録と少数の観察であり、計測済みの基準値はまだ無い。",
+    "validation": "既存のイベントやセッション標本から今の入力し直しと復元の状況を測り、戻ってきた利用者5人に試作品で保存検索を開いて期待を確かめ、広く公開する前に復元の試行と成功を計測する。",
+    "hypothesis": "決めた期間で、保存検索を復元した再訪セッションが70%以上になる。公開前に基準値と、この指標が利用者の目的を表すかを確かめる。"
+  },
+  "scope": {
+    "mvp": "サインイン済みの利用者が既存の検索画面で保存検索の条件を復元できるようにする。",
+    "in_scope": [
+      "正規化した検索条件を保存検索と一緒に保存し、所有者に復元する",
+      "既存の保存検索の行を埋め戻しでスキーマ版1にする"
+    ],
+    "non_goals": [
+      "保存検索の共有",
+      "アカウント間の同期",
+      "結果のスナップショット保存"
+    ],
+    "priority": "既存の経路の繰り返し作業をなくすためP1。",
+    "options": [
+      {
+        "id": "A",
+        "choice": "正規化した検索条件を保存検索と一緒に保存し、所有者に復元する。埋め戻しによる移行と所有者限定の権限境界を含む。",
+        "decision": "chosen"
+      },
+      {
+        "id": "B",
+        "choice": "ブラウザのローカルストレージにだけ条件を置く。",
+        "decision": "rejected",
+        "reason": "同じブラウザの新しいセッションでは見えるが、別の端末やブラウザから戻る利用者や、保存領域が消えた場合には届かない。"
+      },
+      {
+        "id": "C",
+        "choice": "作らない。",
+        "decision": "fallback",
+        "reason": "計測で現在の成功率が高い、または試作品で利用者が条件の復元を期待していないと分かった場合の戻り先として残す。"
+      }
+    ]
+  },
+  "design": {
+    "data": "saved_searchは所有者、名前、スキーマ版付きの正規化した条件、時刻を持つ。既存の行は埋め戻しでスキーマ版1にする。アカウント削除で所有する行を消す。",
+    "api_contracts": "読み書きのエンドポイントは条件を検証し、スキーマ版と検証エラーを返す。新しい版の未知の項目は書き込みで拒否し、古いクライアントの読み込みでは無視する。",
+    "permissions": "条件の中身を読み書きできるのは所有者だけにする。サポートは監査付きの経路がない限りメタデータだけを見る。",
+    "operations": "読み込みと復元の経路をフィーチャーフラグsaved_search_restoreで制御し、切ると以前の振る舞いに戻す。",
+    "compatibility_and_migration": "項目を足す形なので古い保存検索は読める。切り戻しても保存した条件は害を生まない。",
+    "observability": "復元の試行・成功・失敗を記録し、検索語の本文は残さない。ダッシュボードで復元成功率、結果表示率、エラーをAC1と対応付ける。",
+    "review_path": "永続データの移行と権限の境界変更があるため、review-policyの深度Hに従い独立レビューと人間の承認を得る。公開の許可は別に記録する。"
+  },
+  "risks": [
+    {
+      "id": "R1",
+      "risk": "埋め戻しで既存の保存検索にスキーマ版1が不整合に付いたり、正規化した条件が重複したりする。",
+      "owner": "設計担当",
+      "mitigation": "保存検索のidをキーにした冪等な追加の埋め戻しと、前後の条件の検証を行う。"
+    },
+    {
+      "id": "R2",
+      "risk": "復元または埋め戻しで扱う条件の中身が所有者以外に見える。",
+      "owner": "設計担当",
+      "mitigation": "所有者限定の権限テストと、監査付きでメタデータだけを見るサポート経路を確かめる。"
+    }
+  ],
+  "implementation": {
+    "slices": [
+      {
+        "id": "S1",
+        "change": "saved_search_restoreの下でスキーマ版付きの正規化した条件の保存・読み込み・埋め戻しを作り、AC1に対応するテストと検証エラーのテストを付ける。",
+        "acceptance_ids": ["AC1"]
+      },
+      {
+        "id": "S2",
+        "change": "検索画面に条件を復元し、読み込み・空・エラーの状態、ブラウザでの流れ、AC1のイベント確認を付ける。",
+        "acceptance_ids": ["AC1"]
+      }
+    ],
+    "changed_work": ["pr/saved-search-restore", "build/1.4.0"],
+    "limitations": [
+      "復元はサインイン済みの再訪利用者が既存の検索画面で使う場合だけを対象とし、共有とアカウント間の同期は対象外のままとする。"
+    ]
+  },
+  "verification": {
+    "commands": [
+      {
+        "command": "python3 -m unittest tests.test_saved_search",
+        "scope": "正規化した検索条件、スキーマ版1への埋め戻し、所有者限定の権限、検証エラー",
+        "check_ids": ["unit-tests"]
+      },
+      {
+        "command": "browser-flow saved-search-revisit",
+        "scope": "検索画面でのAC1の復元と結果の一致",
+        "check_ids": ["browser-flow"]
+      }
+    ],
+    "unresolved_risks": []
+  },
+  "rollout": {
+    "stages": [
+      {
+        "exposure": "サインイン済み利用者の5%",
+        "duration": "24時間",
+        "entry_criteria": "公開の許可CHG-7を記録し、復旧の準備ができている。",
+        "decision_owner": "リリース責任者"
+      },
+      {
+        "exposure": "サインイン済み利用者の50%",
+        "duration": "24時間",
+        "entry_criteria": "5%の期間で停止基準に達していない。",
+        "decision_owner": "リリース責任者"
+      },
+      {
+        "exposure": "サインイン済み利用者の100%",
+        "duration": "観測期間の終わりまで",
+        "entry_criteria": "50%の期間で停止基準に達していない。",
+        "decision_owner": "リリース責任者"
+      }
+    ],
+    "stop_thresholds": [
+      "復元失敗が2%超",
+      "検索の5xxがリクエストの0.5%超",
+      "利用者の害の確認"
+    ],
+    "communication": "5%公開の前にサポート向けの注意とリリースノートを用意し、リリース責任者が質問に答える。",
+    "monitoring": "復元失敗・結果表示率・5xxのダッシュボードと通知を、各期間にリリース責任者が見る。"
+  },
+  "required_checks": [
+    {
+      "id": "unit-tests",
+      "acceptance": ["AC1"]
+    },
+    {
+      "id": "browser-flow",
+      "acceptance": ["AC1"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "unit-tests",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/unit",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "本番Webアプリ",
+        "reason": "単体テストは同じソースの版をCIで実行し、本番の設定やデータに依存しない。"
+      }
+    },
+    {
+      "id": "browser-flow",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/browser-flow",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "本番Webアプリ",
+        "reason": "ブラウザの流れはCIでリリースビルドと保存検索の固定データを使い、AC1の復元と結果の一致を確かめる。本番Webアプリとの違いはホストと計測先だけで、この流れはどちらも使わない。"
+      }
+    }
+  ],
+  "review": {
+    "version": "1.4.0",
+    "requirements_version": "req-1.4",
+    "depth": "H",
+    "independent": true,
+    "conclusion": "pass",
+    "evidence": "review/ticket-18",
+    "reason": "スキーマ版1への埋め戻しという永続データの移行と、所有者限定の条件アクセスという権限の境界変更があるため、review-policyの深度Hに従い独立レビューと人間の承認を得る。",
+    "human_approval": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "approved": true,
+      "approver": "プロダクト責任者",
+      "evidence": "approval/ticket-18-human"
+    }
+  },
+  "open_major_issues": [],
+  "readiness": {
+    "authority": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "本番Webアプリ",
+      "approved_by": "リリース責任者",
+      "evidence": "change/CHG-7"
+    },
+    "environment": "本番Webアプリ",
+    "environment_ready": true,
+    "recovery": "まず機能フラグsaved_search_restoreを切り、必要ならビルド1.3.2を再配備する。保存した条件は残り害を生まない。復旧の担当はリリース責任者。",
+    "stop": "機能フラグsaved_search_restoreを無効にする"
+  },
+  "release": {
+    "version": "1.4.0",
+    "target": "本番Webアプリ",
+    "released_at": "2025-01-15T10:00:00Z",
+    "evidence": "deploy/log-55",
+    "smoke": {
+      "version": "1.4.0",
+      "target": "本番Webアプリ",
+      "status": "passed",
+      "evidence": "smoke/run-55"
+    }
+  },
+  "observation": {
+    "version": "1.4.0",
+    "target": "本番Webアプリ",
+    "metric": "再訪セッションのうち保存した検索条件を復元できた割合",
+    "direction": "at_least",
+    "target_value": 70,
+    "measured_value": 34,
+    "unit": "%",
+    "measured_at": "2025-01-22",
+    "evidence": "analytics/query-9",
+    "result": "not_met",
+    "stop_condition_met": false,
+    "decision": "fix",
+    "decision_reason": "復元率が目標の70%を下回り、結果一覧の不一致も見つかったため、saved_search_restoreを無効のままにして不一致を修正する。",
+    "decision_evidence": "review/2025-01-23"
+  },
+  "handoffs": [
+    {
+      "id": "h1-plan",
+      "stage": "plan",
+      "owner": "プロダクト責任者",
+      "status": "done",
+      "inputs": ["/goal", "/problem"],
+      "outputs": ["/scope", "/acceptance"],
+      "decision": "正規化した検索条件を保存検索と一緒に保存し、所有者に復元する。共有、アカウント間の同期、結果のスナップショット保存は今回の対象外とする。",
+      "skills": ["product-delivery"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["support/notes-saved-search", "research/prototype-5-users"],
+      "next": {
+        "stage": "design",
+        "owner": "設計担当",
+        "action": "スキーマ版付きの正規化した条件、埋め戻し、所有者限定の権限境界、検証計画、リスクを決める。"
+      }
+    },
+    {
+      "id": "h2-design",
+      "stage": "design",
+      "owner": "設計担当",
+      "status": "done",
+      "inputs": ["/scope", "/acceptance"],
+      "outputs": ["/design", "/risks", "/required_checks"],
+      "decision": "所有者、名前、スキーマ版付きの正規化した条件、時刻を保存する。既存の行を埋め戻しでスキーマ版1にする。条件の中身は所有者だけが読み書きし、復元はsaved_search_restoreで制御し、移行と権限の境界変更はレビュー深度Hとして扱う。",
+      "skills": ["product-delivery", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["design/saved-search-payload.md", "design/migration-and-permissions.md"],
+      "next": {
+        "stage": "implement",
+        "owner": "実装担当",
+        "action": "正規化した条件の保存と埋め戻しを作り、saved_search_restoreの下で検索画面に復元を実装する。"
+      }
+    },
+    {
+      "id": "h3-implement",
+      "stage": "implement",
+      "owner": "実装担当",
+      "status": "done",
+      "inputs": ["/design", "/risks", "/acceptance", "/required_checks"],
+      "outputs": ["/implementation", "/checks"],
+      "decision": "先に正規化した条件の保存と埋め戻しを届け、次に読み込み・空・エラーの状態を備えた復元を実装する。ビルド1.4.0のunit-testsとbrowser-flowの結果を記録する。",
+      "skills": ["product-delivery", "agent-workspace"],
+      "acceptance_ids": ["AC1"],
+      "evidence": [
+        "pr/saved-search-restore",
+        "ci/run-1042/unit",
+        "ci/run-1042/browser-flow"
+      ],
+      "next": {
+        "stage": "verify",
+        "owner": "検証担当",
+        "action": "review/ticket-18で深度Hの独立レビューを行い、公開の許可とは別に人による承認を記録する。"
+      }
+    },
+    {
+      "id": "h4-verify",
+      "stage": "verify",
+      "owner": "検証担当",
+      "status": "done",
+      "inputs": ["/implementation", "/acceptance", "/required_checks", "/checks"],
+      "outputs": ["/verification", "/review"],
+      "decision": "ビルド1.4.0の必須検査は2件とも通過した。review/ticket-18の深度Hの独立レビューも通過し、プロダクト責任者が公開の許可とは別に承認した。",
+      "skills": ["product-delivery", "agent-workspace", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": [
+        "review/ticket-18",
+        "approval/ticket-18-human",
+        "ci/run-1042/unit",
+        "ci/run-1042/browser-flow"
+      ],
+      "next": {
+        "stage": "release",
+        "owner": "リリース責任者",
+        "action": "CHG-7に公開の許可を記録し、復旧の準備を確かめてビルド1.4.0を本番Webアプリへ公開する。"
+      }
+    },
+    {
+      "id": "h5-release",
+      "stage": "release",
+      "owner": "リリース責任者",
+      "status": "done",
+      "inputs": ["/verification", "/review", "/checks", "/design"],
+      "outputs": ["/readiness", "/release"],
+      "decision": "公開の許可CHG-7は深度Hの人間によるレビュー承認とは別に記録する。ビルド1.4.0を本番Webアプリへ公開し、smoke/run-55を出し、5%から段階公開を始める。",
+      "skills": ["product-delivery", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["change/CHG-7", "deploy/log-55", "smoke/run-55"],
+      "next": {
+        "stage": "observe",
+        "owner": "プロダクト責任者",
+        "action": "5%から50%、100%への段階公開を停止基準に照らして見守り、観測期間で復元率を測る。"
+      }
+    },
+    {
+      "id": "h6-observe",
+      "stage": "observe",
+      "owner": "プロダクト責任者",
+      "status": "done",
+      "inputs": ["/release", "/verification", "/checks"],
+      "outputs": ["/observation"],
+      "decision": "目標70%に対して復元率34%で、停止基準には達していない。not_metと判断fixをreview/2025-01-23に記録し、saved_search_restoreを無効のままにして、復元結果を比べる契約テストを足す。",
+      "skills": ["product-delivery"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["analytics/query-9", "review/2025-01-23"],
+      "next": {
+        "stage": "implement",
+        "owner": "実装担当",
+        "action": "結果一覧の不一致を直し、契約テストを足して、新しい検証証跡を返す。"
+      }
+    },
+    {
+      "id": "h7-fix-implement",
+      "stage": "implement",
+      "owner": "実装担当",
+      "status": "pending",
+      "inputs": ["/observation", "/checks"],
+      "outputs": [],
+      "decision": "復元した結果が元の条件と一致するかを確かめる契約テストを足し、不一致を直し、修正したビルドでAC1を確かめ直し、影響する証跡だけを取り直す。",
+      "skills": ["product-delivery", "agent-workspace"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["analytics/query-9", "review/2025-01-23"],
+      "next": {
+        "stage": "verify",
+        "owner": "検証担当",
+        "action": "修正後、修正したビルドでAC1を確かめ直し、影響する証跡だけを取り直す。"
+      }
+    }
+  ]
+}

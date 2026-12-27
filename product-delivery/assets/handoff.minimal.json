@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "T1",
+  "feature": "Label",
+  "goal": "Fix typo",
+  "result": {
+    "change": "Title fixed"
+  },
+  "handoffs": [
+    {
+      "id": "h1",
+      "stage": "implement",
+      "owner": "Editor",
+      "status": "done",
+      "inputs": ["/goal"],
+      "outputs": ["/result"]
+    }
+  ]
+}

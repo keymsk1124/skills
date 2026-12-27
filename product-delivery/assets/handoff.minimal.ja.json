@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "T1",
+  "feature": "ラベル",
+  "goal": "誤字を直す",
+  "result": {
+    "change": "タイトルを修正"
+  },
+  "handoffs": [
+    {
+      "id": "h1",
+      "stage": "implement",
+      "owner": "編集担当",
+      "status": "done",
+      "inputs": ["/goal"],
+      "outputs": ["/result"]
+    }
+  ]
+}

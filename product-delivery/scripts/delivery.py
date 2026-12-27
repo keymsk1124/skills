@@ -6,6 +6,7 @@ never runs commands, uses the network, changes external state, or approves a
 release.
 """
 
+import importlib
 import json
 import math
 import sys
@@ -17,6 +18,9 @@ EXIT_INSUFFICIENT = 1
 EXIT_INVALID = 2
 
 STAGES = ("ready", "released", "observed")
+HANDOFF_STAGES = ("plan", "design", "implement", "verify", "release", "observe")
+HANDOFF_STATUSES = ("done", "pending", "blocked")
+SCHEMA_VERSION = 1
 REVIEW_DEPTHS = ("D", "L", "M", "H")
 EXEMPT_CATEGORIES = ("typo", "format", "link")
 REVIEW_CONCLUSIONS = ("pass", "changes_requested", "blocked")
@@ -26,9 +30,11 @@ OBSERVATION_RESULTS = ("met", "not_met", "abnormal")
 OBSERVATION_DECISIONS = ("continue", "fix", "stop")
 SMALL_SAMPLE_LIMIT = 5
 USAGE = (
-    "delivery.py check <record.json> --stage ready|released|observed | "
+    "delivery.py check <record.json> --stage handoff|ready|released|observed | "
+    "delivery.py view <record.json> [--format html|markdown] [--lang ja|en] | "
     "delivery.py summarize <runs.jsonl>"
 )
+_MISSING = object()
 
 
 class CliError(Exception):
@@ -49,6 +55,10 @@ class Problems:
 
 def emit(payload):
     print(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def emit_error(payload):
+    print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
 
 
 def reject_constant(value):
@@ -227,7 +237,286 @@ def check_scope(
             )
 
 
+def parse_local_pointer(pointer):
+    """Split a local JSON Pointer into unescaped tokens, or return None."""
+    if not pointer.startswith("/"):
+        return None
+    tokens = []
+    for raw in pointer.split("/")[1:]:
+        chars = []
+        index = 0
+        while index < len(raw):
+            char = raw[index]
+            if char == "~":
+                if index + 1 >= len(raw):
+                    return None
+                following = raw[index + 1]
+                if following == "0":
+                    chars.append("~")
+                elif following == "1":
+                    chars.append("/")
+                else:
+                    return None
+                index += 2
+            else:
+                chars.append(char)
+                index += 1
+        tokens.append("".join(chars))
+    return tokens
+
+
+def resolve_local_pointer(document, tokens):
+    """Resolve local JSON Pointer tokens in document, or return _MISSING."""
+    current = document
+    for token in tokens:
+        if isinstance(current, dict):
+            if token not in current:
+                return _MISSING
+            current = current[token]
+        elif isinstance(current, list):
+            if (
+                token == "-"
+                or not token
+                or any(char < "0" or char > "9" for char in token)
+            ):
+                return _MISSING
+            if len(token) > 1 and token[0] == "0":
+                return _MISSING
+            index = int(token)
+            if index >= len(current):
+                return _MISSING
+            current = current[index]
+        else:
+            return _MISSING
+    return current
+
+
+def check_pointer_list(document, item, key, path, problems):
+    field = path + key
+    if key not in item or item[key] is None:
+        problems.gap(field, "%s is missing" % key)
+        return None
+    value = item[key]
+    if not isinstance(value, list):
+        problems.invalid_input(field, "must be a list of local JSON Pointer strings")
+        return None
+    for index, pointer in enumerate(value):
+        ref_field = "%s[%d]" % (field, index)
+        if not isinstance(pointer, str) or not pointer.strip():
+            problems.invalid_input(
+                ref_field, "must be a non-empty local JSON Pointer string"
+            )
+            continue
+        if not pointer.startswith("/"):
+            problems.invalid_input(
+                ref_field,
+                "must be a local JSON Pointer starting with '/': %r" % pointer,
+            )
+            continue
+        tokens = parse_local_pointer(pointer)
+        if tokens is None:
+            problems.invalid_input(
+                ref_field, "invalid JSON Pointer escape sequence in %r" % pointer
+            )
+            continue
+        resolved = resolve_local_pointer(document, tokens)
+        if resolved is _MISSING or resolved is None:
+            problems.gap(
+                ref_field,
+                "JSON Pointer %r does not resolve to a recorded fact" % pointer,
+            )
+    return value
+
+
+def check_string_list(parent, key, path, problems):
+    if key not in parent or parent[key] is None:
+        return None
+    field = path + key
+    value = parent[key]
+    if not isinstance(value, list):
+        problems.invalid_input(field, "must be a list of non-empty strings")
+        return None
+    for index, entry in enumerate(value):
+        if not isinstance(entry, str) or not entry.strip():
+            problems.invalid_input(
+                "%s[%d]" % (field, index), "must be a non-empty string"
+            )
+    return value
+
+
+def check_optional_text(obj, key, path, problems, label=None):
+    if key not in obj or obj[key] is None:
+        return None
+    field = path + key
+    value = obj[key]
+    if not isinstance(value, str):
+        problems.invalid_input(field, "must be a string")
+        return None
+    if not value.strip():
+        problems.gap(field, "%s is blank" % (label or key))
+        return None
+    return value.strip()
+
+
+def check_acceptance_optional(data, problems):
+    acceptance_ids = []
+    if "acceptance" not in data or data["acceptance"] is None:
+        return acceptance_ids
+    acceptance = check_list(data, "acceptance", "", problems)
+    if acceptance is None:
+        return acceptance_ids
+    for index, item in enumerate(acceptance):
+        path = "acceptance[%d]" % index
+        if not isinstance(item, dict):
+            problems.invalid_input(path, "must be an object with id and criterion")
+            continue
+        item_id = check_text(item, "id", path + ".", problems, "acceptance id")
+        check_text(item, "criterion", path + ".", problems, "acceptance criterion")
+        if item_id is not None:
+            if item_id in acceptance_ids:
+                problems.gap(path + ".id", "duplicate acceptance id %r" % item_id)
+            else:
+                acceptance_ids.append(item_id)
+    return acceptance_ids
+
+
+def check_handoff_acceptance_ids(item, path, problems, acceptance_id_set):
+    if "acceptance_ids" not in item or item["acceptance_ids"] is None:
+        return
+    field = path + ".acceptance_ids"
+    value = item["acceptance_ids"]
+    if not isinstance(value, list):
+        problems.invalid_input(field, "must be a list of acceptance id strings")
+        return
+    seen = []
+    for index, ref in enumerate(value):
+        ref_field = "%s[%d]" % (field, index)
+        if not isinstance(ref, str) or not ref.strip():
+            problems.invalid_input(
+                ref_field, "must be a non-empty acceptance id string"
+            )
+            continue
+        ref = ref.strip()
+        if ref in seen:
+            problems.gap(ref_field, "duplicate acceptance id %r" % ref)
+            continue
+        seen.append(ref)
+        if ref not in acceptance_id_set:
+            problems.gap(
+                ref_field, "references unknown acceptance id %r" % ref
+            )
+
+
+def check_handoff_next(item, path, problems):
+    if "next" not in item or item["next"] is None:
+        return
+    field = path + ".next"
+    value = item["next"]
+    if not isinstance(value, dict):
+        problems.invalid_input(field, "must be an object with owner and action")
+        return
+    check_text(value, "owner", field + ".", problems, "next owner")
+    check_text(value, "action", field + ".", problems, "next action")
+    if "stage" in value and value["stage"] is not None:
+        check_enum(value, "stage", field + ".", HANDOFF_STAGES, problems)
+
+
+def validate_handoff_fields(data, problems, acceptance_ids, check_identity=True):
+    if check_identity:
+        check_text(data, "feature", "", problems, "feature name")
+        check_text(data, "goal", "", problems, "user outcome goal")
+    if "schema_version" not in data or data["schema_version"] is None:
+        problems.gap("schema_version", "schema_version is missing; expected 1")
+    else:
+        schema_version = data["schema_version"]
+        if isinstance(schema_version, bool) or not isinstance(schema_version, int):
+            problems.invalid_input("schema_version", "must be the integer 1")
+        elif schema_version != SCHEMA_VERSION:
+            problems.invalid_input(
+                "schema_version",
+                "unsupported schema_version %r; expected 1" % schema_version,
+            )
+    work_id = check_text(data, "id", "", problems, "work id")
+    handoffs = check_list(data, "handoffs", "", problems)
+    if handoffs is None:
+        return work_id, None
+    if not handoffs:
+        problems.gap("handoffs", "at least one handoff entry is required")
+        return work_id, handoffs
+    seen_ids = {}
+    acceptance_id_set = set(acceptance_ids)
+    for index, item in enumerate(handoffs):
+        path = "handoffs[%d]" % index
+        if not isinstance(item, dict):
+            problems.invalid_input(path, "must be an object")
+            continue
+        handoff_id = check_text(item, "id", path + ".", problems, "handoff id")
+        if handoff_id is not None:
+            if handoff_id in seen_ids:
+                problems.gap(
+                    path + ".id",
+                    "duplicate handoff id %r (also at %s)"
+                    % (handoff_id, seen_ids[handoff_id]),
+                )
+            else:
+                seen_ids[handoff_id] = path
+        check_enum(item, "stage", path + ".", HANDOFF_STAGES, problems)
+        check_text(item, "owner", path + ".", problems, "handoff owner")
+        status = check_enum(item, "status", path + ".", HANDOFF_STATUSES, problems)
+        check_pointer_list(data, item, "inputs", path + ".", problems)
+        outputs = check_pointer_list(data, item, "outputs", path + ".", problems)
+        if status == "done" and outputs is not None and not outputs:
+            problems.gap(path + ".outputs", "a done handoff requires at least one output")
+        check_optional_text(item, "decision", path + ".", problems)
+        check_string_list(item, "skills", path + ".", problems)
+        check_string_list(item, "evidence", path + ".", problems)
+        check_handoff_acceptance_ids(item, path, problems, acceptance_id_set)
+        check_handoff_next(item, path, problems)
+    return work_id, handoffs
+
+
+def validate_handoff_document(data):
+    problems = Problems()
+    if not isinstance(data, dict):
+        problems.invalid_input("record", "top-level JSON value must be an object")
+        return EXIT_INVALID, invalid_payload("handoff", problems.invalid)
+    check_text(data, "feature", "", problems, "feature name")
+    check_text(data, "goal", "", problems, "user outcome goal")
+    acceptance_ids = check_acceptance_optional(data, problems)
+    work_id, handoffs = validate_handoff_fields(
+        data, problems, acceptance_ids, check_identity=False
+    )
+    if problems.invalid:
+        return EXIT_INVALID, invalid_payload("handoff", problems.invalid)
+    if problems.gaps:
+        payload = {
+            "ok": False,
+            "error": "insufficient_conditions",
+            "stage": "handoff",
+            "problems": problems.gaps,
+        }
+        if work_id is not None:
+            payload["id"] = work_id
+        return EXIT_INSUFFICIENT, payload
+    payload = {
+        "ok": True,
+        "stage": "handoff",
+        "id": work_id,
+        "handoff_count": len(handoffs),
+        "problems": [],
+    }
+    version = data.get("version")
+    if isinstance(version, str) and version.strip():
+        payload["version"] = version
+    target = data.get("target")
+    if isinstance(target, str) and target.strip():
+        payload["target"] = target
+    return EXIT_OK, payload
+
+
 def validate_check(data, stage):
+    if stage == "handoff":
+        return validate_handoff_document(data)
     problems = Problems()
     if not isinstance(data, dict):
         problems.invalid_input("record", "top-level JSON value must be an object")
@@ -258,6 +547,11 @@ def validate_check(data, stage):
                     problems.gap(path + ".id", "duplicate acceptance id %r" % item_id)
                 else:
                     acceptance_ids.append(item_id)
+
+    if "schema_version" in data or "handoffs" in data:
+        validate_handoff_fields(
+            data, problems, acceptance_ids, check_identity=False
+        )
 
     required_ids = []
     required_checks = check_list(data, "required_checks", "", problems)
@@ -1033,7 +1327,9 @@ def parse_args(argv):
             arg = argv[index]
             if arg == "--stage":
                 if index + 1 >= len(argv):
-                    raise CliError("--stage requires ready, released, or observed")
+                    raise CliError(
+                        "--stage requires handoff, ready, released, or observed"
+                    )
                 stage = argv[index + 1]
                 index += 2
             elif arg.startswith("--stage="):
@@ -1049,12 +1345,54 @@ def parse_args(argv):
         if path is None:
             raise CliError("check requires a JSON record path; " + USAGE)
         if stage is None:
-            raise CliError("check requires --stage ready|released|observed")
-        if stage not in STAGES:
             raise CliError(
-                "unknown stage %r; expected ready, released, or observed" % stage
+                "check requires --stage handoff|ready|released|observed"
+            )
+        if stage != "handoff" and stage not in STAGES:
+            raise CliError(
+                "unknown stage %r; expected handoff, ready, released, or observed"
+                % stage
             )
         return "check", path, stage
+    if command == "view":
+        path = None
+        fmt = "markdown"
+        lang = "en"
+        index = 1
+        while index < len(argv):
+            arg = argv[index]
+            if arg == "--format":
+                if index + 1 >= len(argv):
+                    raise CliError("--format requires html or markdown")
+                fmt = argv[index + 1]
+                index += 2
+            elif arg.startswith("--format="):
+                fmt = arg.split("=", 1)[1]
+                index += 1
+            elif arg == "--lang":
+                if index + 1 >= len(argv):
+                    raise CliError("--lang requires ja or en")
+                lang = argv[index + 1]
+                index += 2
+            elif arg.startswith("--lang="):
+                lang = arg.split("=", 1)[1]
+                index += 1
+            elif arg.startswith("-"):
+                raise CliError("unknown option %r; %s" % (arg, USAGE))
+            elif path is None:
+                path = arg
+                index += 1
+            else:
+                raise CliError("unexpected argument %r; %s" % (arg, USAGE))
+        if path is None:
+            raise CliError("view requires a JSON record path; " + USAGE)
+        if fmt not in ("html", "markdown"):
+            raise CliError(
+                "unknown format %r; expected html or markdown" % fmt
+            )
+        if lang not in ("ja", "en"):
+            raise CliError("unknown lang %r; expected ja or en" % lang)
+        return "view", path, (fmt, lang)
     if command == "summarize":
         if len(argv) != 2:
             raise CliError("summarize requires exactly one JSONL path; " + USAGE)
@@ -1062,23 +1400,89 @@ def parse_args(argv):
     raise CliError("unknown command %r; %s" % (command, USAGE))
 
 
+def view(path, fmt, lang):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return EXIT_INVALID, {
+            "ok": False,
+            "error": "invalid_input",
+            "stage": "handoff",
+            "problems": [
+                {"field": "file", "message": "cannot read %s: %s" % (path, exc)}
+            ],
+        }, None
+    problems = Problems()
+    data = parse_json(text, "file", problems)
+    if problems.invalid:
+        return EXIT_INVALID, invalid_payload("handoff", problems.invalid), None
+    code, payload = validate_handoff_document(data)
+    if code != EXIT_OK:
+        return code, payload, None
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    try:
+        module = importlib.import_module("delivery_view")
+    except Exception as exc:
+        return EXIT_INVALID, {
+            "ok": False,
+            "error": "render_unavailable",
+            "problems": [
+                {"field": "view", "message": "cannot load delivery_view: %s" % exc}
+            ],
+        }, None
+    render = getattr(module, "render", None)
+    if not callable(render):
+        return EXIT_INVALID, {
+            "ok": False,
+            "error": "render_unavailable",
+            "problems": [
+                {"field": "view", "message": "delivery_view.render is missing"}
+            ],
+        }, None
+    try:
+        rendered = render(data, fmt, lang)
+    except Exception as exc:
+        return EXIT_INVALID, {
+            "ok": False,
+            "error": "render_failed",
+            "problems": [
+                {"field": "view", "message": "render failed: %s" % exc}
+            ],
+        }, None
+    if not isinstance(rendered, str):
+        return EXIT_INVALID, {
+            "ok": False,
+            "error": "render_failed",
+            "problems": [
+                {"field": "view", "message": "render must return a string"}
+            ],
+        }, None
+    return EXIT_OK, None, rendered
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    is_view = bool(argv) and argv[0] == "view"
     try:
-        command, path, stage = parse_args(argv)
+        command, path, option = parse_args(argv)
     except CliError as exc:
-        emit(
-            {
-                "ok": False,
-                "error": "invalid_input",
-                "problems": [{"field": "arguments", "message": str(exc)}],
-            }
-        )
+        payload = {
+            "ok": False,
+            "error": "invalid_input",
+            "problems": [{"field": "arguments", "message": str(exc)}],
+        }
+        if is_view:
+            emit_error(payload)
+        else:
+            emit(payload)
         return EXIT_INVALID
     if command == "help":
         emit({"ok": True, "usage": USAGE})
         return EXIT_OK
     if command == "check":
+        stage = option
         try:
             text = Path(path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -1101,6 +1505,14 @@ def main(argv=None):
         code, payload = validate_check(data, stage)
         emit(payload)
         return code
+    if command == "view":
+        fmt, lang = option
+        code, payload, rendered = view(path, fmt, lang)
+        if code != EXIT_OK:
+            emit_error(payload)
+            return code
+        sys.stdout.write(rendered)
+        return EXIT_OK
     code, payload = summarize(path)
     emit(payload)
     return code

@@ -27,7 +27,7 @@
 
 ## スキルの関係
 
-[product-delivery](product-delivery/SKILL.ja.md) は、利用者の課題、受入 ID、証跡を、企画から設計、実装、確認、公開、成果確認まで引き継ぐ。依頼に必要な段階から入り、判断ごとの担当とともに同じ受入条件と証跡を既存の issue・PR・会話に置き、依頼の終点で止める。
+[product-delivery](product-delivery/SKILL.ja.md) は、利用者の課題、受入 ID、証跡を、企画から設計、実装、確認、公開、成果確認まで引き継ぐ。依頼に必要な段階から入り、受け渡しには 1 件の構造化 JSON 記録（既定 `.agents/delivery/<id>.json`）を使い、判断ごとの担当と必要な段階だけを記録する。人が読むときは同じ記録から Markdown か HTML のビューを再生成し、依頼の終点で止める。受け渡しのない短い返信は記録を作らない。
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 
 要件が変われば企画か設計へ戻る。確認に失敗したら、原因を変えられる段階へ戻る。公開後に異常があれば公開を止めて復旧を先に行い、不具合は実装へ、成果不足は企画へ戻る。[実例](product-delivery/references/examples.ja.md) は 1 つの受入 ID を段階ごとにつなぐ例を、[比較試験](evals/product-delivery/cases.ja.md) は振る舞いと費用を比べる再現可能な入力と判定の要点を示す。
 
-[agent-workspace](agent-workspace/SKILL.ja.md) は、委任の指示書、想定外の発見の扱い、検証の下限となる必須テストとプロジェクトのテスト対応表、並行セッション、片付けの作業ルールを定める。`test-selection` は遅いテスト群を絞る任意の追加で、下限を狭めない。
+[agent-workspace](agent-workspace/SKILL.ja.md) は、委任の指示書、構造化した引き継ぎ記録、想定外の発見の扱い、検証の下限となる必須テストとプロジェクトのテスト対応表、並行セッション、片付けの作業ルールを定める。`.agents/workspace.yml`、プルリクエスト、夜間 CI、シミュレータ、`product-delivery` がなくても単体で使え、並行して進む担当は同じ記録の `id` と基準版を添えた構造化差分を返して集約担当が統合する。`test-selection` は遅いテスト群を絞る任意の追加で、下限を狭めない。
 
 [review-policy](review-policy/SKILL.ja.md) は、独立レビューの要否、深度、承認、回数上限、限定された対象外の正本である。文書レビューには必要に応じて `fresh-doc-audit` を使える。`model-routing` は委任先だけを決め、委任するかや何を委任するかは決めない。ドメインモデリングと形式検証には `fddd`、プロダクト UI には `ui-guidelines` を必要に応じて使う。
 
@@ -53,14 +53,18 @@ flowchart LR
 
 ## 導入せずに試す
 
-リポジトリのルートで、任意のオフライン検査と実行の要約を直接動かせる。
+リポジトリのルートで、任意のオフライン検査、ビュー描画、実行の要約を直接動かせる。
 
 ```bash
 python3 product-delivery/scripts/delivery.py check product-delivery/assets/release.example.json --stage ready
+python3 product-delivery/scripts/delivery.py check product-delivery/assets/handoff.minimal.json --stage handoff
+python3 product-delivery/scripts/delivery.py check product-delivery/assets/handoff.example.json --stage observed
+python3 product-delivery/scripts/delivery.py view product-delivery/assets/handoff.example.json --format markdown --lang ja > /tmp/handoff.example.ja.md
+python3 product-delivery/scripts/delivery.py view product-delivery/assets/handoff.example.json --format html --lang en > /tmp/handoff.example.html
 python3 product-delivery/scripts/delivery.py summarize product-delivery/assets/runs.example.jsonl
 ```
 
-ローカルの記録だけを読み、公開・配備・承認・テスト実行はしない。仕様・段階ごとの規則・その他の具体的なコマンド例は `product-delivery/references/evidence.md` にある。`product-delivery/assets/AGENTS.example.ja.md`（英語版は `AGENTS.example.md`）はプロジェクトの `AGENTS.md` に取り入れるための見本で、自動適用されない。
+ローカルの記録だけを読み、公開・配備・承認・テスト実行はしない。引き継ぎのローカル JSON 記録が正本で、Markdown と HTML のビューは別のパスへ再生成する写しであり、正本として編集しない。軽い 1 段階の引き継ぎには `handoff.minimal.json`（日本語版 `.ja.json`）、保存検索の 6 段階と未完了の修正差し戻しイベントを通した全体には `handoff.example.json` を使う。`release.example.json` は `schema_version` や `handoffs` を持たない公開だけの記録で、既存の公開検査のまま通る。試行 JSONL は別系統の指標の流れである。仕様・段階ごとの規則・その他の具体的なコマンド例は `product-delivery/references/evidence.md` にある。`product-delivery/assets/AGENTS.example.ja.md`（英語版は `AGENTS.example.md`）はプロジェクトの `AGENTS.md` に取り入れるための見本で、自動適用されない。
 
 ## インストール
 
@@ -85,6 +89,8 @@ cd skills
 tmp="$(mktemp -d)"
 HOME="$tmp" ./install.sh
 HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" check "$tmp/.agents/skills/product-delivery/assets/release.example.json" --stage ready
+HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" check "$tmp/.agents/skills/product-delivery/assets/handoff.minimal.json" --stage handoff
+HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" view "$tmp/.agents/skills/product-delivery/assets/handoff.minimal.json" --format markdown --lang ja > "$tmp/handoff.minimal.ja.md"
 HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" summarize "$tmp/.agents/skills/product-delivery/assets/runs.example.jsonl"
 HOME="$tmp" ./install.sh --uninstall
 test ! -e "$tmp/.agents/skills/product-delivery"

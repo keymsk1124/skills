@@ -27,7 +27,7 @@ English is the base language for every document and template in this repository,
 
 ## How the skills fit together
 
-[product-delivery](product-delivery/SKILL.md) carries a user problem, its acceptance IDs, and evidence from planning through design, implementation, confirmation, release, and outcome measurement. Enter at the stage the request needs, keep the same acceptance conditions and evidence in the existing issue, PR, or conversation with an owner for each decision, and stop where the request ends.
+[product-delivery](product-delivery/SKILL.md) carries a user problem, its acceptance IDs, and evidence from planning through design, implementation, confirmation, release, and outcome measurement. Enter at the stage the request needs, keep one local structured JSON record (default `.agents/delivery/<id>.json`) for handoffs with an owner for each decision and only the stages the work needs, regenerate Markdown or HTML views from that record when a reader needs a snapshot, and stop where the request ends. A short reply with no handoff creates no record.
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 
 A requirement change returns to planning or design. A failed check returns to the stage that can fix its cause. A post-release anomaly stops rollout and uses recovery first; a defect then returns to implementation and an unmet outcome returns to planning. [Worked examples](product-delivery/references/examples.md) show one acceptance ID across the stages, and [comparison trials](evals/product-delivery/cases.md) give reproducible inputs and judgment points for comparing behavior and cost.
 
-[agent-workspace](agent-workspace/SKILL.md) sets the working rules for delegation briefs, handling unexpected findings, the required tests and project test mapping as the verification floor, parallel sessions, and cleanup. `test-selection` is an optional addition for narrowing a slow suite and never removes the floor.
+[agent-workspace](agent-workspace/SKILL.md) sets the working rules for delegation briefs, structured handoff records, handling unexpected findings, the required tests and project test mapping as the verification floor, parallel sessions, and cleanup. It works standalone without `.agents/workspace.yml`, pull requests, nightly CI, simulators, or `product-delivery`; concurrent workers return structured deltas with the same record `id` and base version for the coordinator to reconcile. `test-selection` is an optional addition for narrowing a slow suite and never removes the floor.
 
 [review-policy](review-policy/SKILL.md) is the source of truth for whether independent review is needed, its depth, approval, and round cap, including its limited exemption. `fresh-doc-audit` can serve as the documentation review when needed. `model-routing` chooses delegate targets only, not whether or what to delegate. Reuse `fddd` for domain modeling and formal verification and `ui-guidelines` for product UI when they apply.
 
@@ -53,14 +53,18 @@ Skills refer to sibling directories by relative paths (for example, `../fddd-typ
 
 ## Try without installing
 
-From this repository root, the optional offline check and trial summary run directly:
+From this repository root, the optional offline check, view renderer, and trial summary run directly:
 
 ```bash
 python3 product-delivery/scripts/delivery.py check product-delivery/assets/release.example.json --stage ready
+python3 product-delivery/scripts/delivery.py check product-delivery/assets/handoff.minimal.json --stage handoff
+python3 product-delivery/scripts/delivery.py check product-delivery/assets/handoff.example.json --stage observed
+python3 product-delivery/scripts/delivery.py view product-delivery/assets/handoff.example.json --format markdown --lang ja > /tmp/handoff.example.ja.md
+python3 product-delivery/scripts/delivery.py view product-delivery/assets/handoff.example.json --format html --lang en > /tmp/handoff.example.html
 python3 product-delivery/scripts/delivery.py summarize product-delivery/assets/runs.example.jsonl
 ```
 
-The tool reads local records only; it never publishes, deploys, approves, or runs tests. Schema, stage rules, and further example commands are in `product-delivery/references/evidence.md`. `product-delivery/assets/AGENTS.example.md` (Japanese: `AGENTS.example.ja.md`) is a sample to adapt into a project's `AGENTS.md`; it is not applied automatically.
+The tool reads local records only; it never publishes, deploys, approves, or runs tests. A local JSON record is the source of truth for handoffs; Markdown and HTML views are regenerated snapshots written to separate paths, never edited as sources. Use `handoff.minimal.json` (Japanese `.ja.json`) for a light single-stage handoff and `handoff.example.json` for the full saved-search walkthrough across six stages plus a pending fix handback event. `release.example.json` is a release-only record without `schema_version` or `handoffs` and remains valid for the existing release checks. Trial JSONL stays a separate metrics stream. Schema, stage rules, and further example commands are in `product-delivery/references/evidence.md`. `product-delivery/assets/AGENTS.example.md` (Japanese: `AGENTS.example.ja.md`) is a sample to adapt into a project's `AGENTS.md`; it is not applied automatically.
 
 ## Installation
 
@@ -85,6 +89,8 @@ Verify installation, try the commands through the installed link, and remove onl
 tmp="$(mktemp -d)"
 HOME="$tmp" ./install.sh
 HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" check "$tmp/.agents/skills/product-delivery/assets/release.example.json" --stage ready
+HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" check "$tmp/.agents/skills/product-delivery/assets/handoff.minimal.json" --stage handoff
+HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" view "$tmp/.agents/skills/product-delivery/assets/handoff.minimal.json" --format markdown --lang ja > "$tmp/handoff.minimal.ja.md"
 HOME="$tmp" python3 "$tmp/.agents/skills/product-delivery/scripts/delivery.py" summarize "$tmp/.agents/skills/product-delivery/assets/runs.example.jsonl"
 HOME="$tmp" ./install.sh --uninstall
 test ! -e "$tmp/.agents/skills/product-delivery"

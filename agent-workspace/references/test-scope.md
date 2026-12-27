@@ -10,7 +10,7 @@ Run these checks for every change before reporting or merging:
 2. **Tests mapped to changed files or screens:** look up each changed source file or folder in `tests.map` and include the classes or groups listed for the `tests.ui` target or suite. Include changed test classes. Add mapping rows for changed files that have none, then run the affected targets.
 3. **Every test in each changed test file:** run the whole file because its helpers, setup, or imports can affect any test in it.
 
-The floor is never reduced by optional selection. Record commands, scope, results, and evidence paths. When a check cannot run, state why and what remains unverified.
+The floor is never reduced by optional selection. Record commands, scope, results, evidence paths, and anything not run as structured verification facts referenced from the handoff outputs. Evidence references identify code, logs, or artifacts and stay reusable while their requirement version, acceptance IDs, checked behavior, environment, and build coverage hold; keep secrets out of records. When a check cannot run, state why and what remains unverified.
 
 Local work without pull requests or nightly CI uses the same floor. Run the floor when the task finishes or at agreed checkpoints; there is no CI run to wait for. When the project has no tests, record the manual verification performed. A project with no map or UI suite skips item 2.
 
@@ -29,8 +29,8 @@ This section applies only when `.agents/workspace.yml` defines `nightly`.
 
 ## Receiving results and merging
 
-- The worker returns the handoff record with commands, scope, results, and evidence or artifact locations.
-- The parent compares the returned record with the brief and the verification floor. When the evidence is complete for unchanged code, dependencies, and configuration, the parent does not rerun the same scope. The parent returns concrete missing commands, scope, or evidence to the worker. Local work without pull requests uses the same check.
+- The worker returns a structured handoff entry or parallel delta with commands, scope, results, evidence or artifact locations pointing to actual facts, anything not run, and the base version.
+- The parent compares the returned entry with the brief and the verification floor. When the evidence is complete for unchanged code, dependencies, and configuration, the parent does not rerun the same scope. The parent returns concrete missing commands, scope, or evidence to the worker as a structured handoff entry. Local work without pull requests uses the same check.
 - When two changes touch the same test file and their merge combines automatically, rerun the affected classes or tests on the integration target branch after the merge. For local branches, rerun the affected tests after merging locally.
 - When the project has a scheduled full run, it covers the whole suite. Each change still runs the verification floor before integration.
 

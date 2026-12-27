@@ -1,12 +1,12 @@
 ---
 name: product-delivery
 license: MIT
-description: Carries a user problem, measurable outcome, and acceptance examples from planning through release and post-release confirmation; enter at any stage and stop where the request ends. Triggers on "product delivery", "delivery plan", "release decision", "企画から公開まで", "リリース判断". Do not use for standalone review, test selection, workspace setup, or domain modeling.
+description: Carries a user problem, measurable outcome, and acceptance examples from planning through release and post-release confirmation; enter at any stage and stop where the request ends. Triggers on "product delivery", "delivery plan", "release decision", "handoff record", "企画から公開まで", "リリース判断". Do not use for standalone review, test selection, workspace setup, or domain modeling.
 ---
 
 # Product Delivery
 
-Name the requested endpoint and current state, read only what the request needs, and stop there. Keep one short note in the existing issue, PR, or conversation; update it when a decision, evidence, or owner changes. Record the answer or result of a short request directly, without requiring extra stages, templates, or a new document.
+Name the requested endpoint and current state, read only what the request needs, and stop there. For work with handoffs, keep one local UTF-8 JSON record (default `.agents/delivery/<id>.json` in the consuming project) as the source of truth, recording only the stages the work needs. One coordinator owns updates; concurrent workers return structured deltas with the same `id` and base version. Update the record when a decision, evidence, or owner changes, and regenerate Markdown or HTML views from the same data when a human needs a snapshot; a generated view is never an editable second source. Record a short reply with no handoff directly, with no extra record, stages, templates, or document.
 
 Details and return conditions: [stages.md](references/stages.md). Walkthrough and short cases: [examples.md](references/examples.md).
 
@@ -17,16 +17,17 @@ Details and return conditions: [stages.md](references/stages.md). Walkthrough an
 | Implementation, PR, minor fix | Acceptance verified, required tests and review done; include the design and verification the implementation needs |
 | Release or post-release | Within explicit permission, environment, staged rollout, stop/rollback, communication, monitoring; then result, decision, learning. High-risk starts at the first unsettled stage |
 
-## One short handoff note
+## One structured handoff record
 
-```markdown
-- Outcome: returning users re-enter saved-search filters; target ≥70% restore (baseline measured before rollout). AC1: same filters and results on reopen.
-- Decision / owner: persist normalized filters, req-1.4 / v1.4.0 — design owner.
-- Evidence: production web; checks passed (refs); review H + human approval (ref); reuse: same requirement/build.
-- Next / owner: release — release manager, separate release permission. Stop/return on AC1 failure, threshold breach, scope/permission change.
+```json
+{"schema_version":1,"id":"T1","feature":"Label","goal":"Fix typo","result":{"change":"Title fixed"},"handoffs":[{"id":"h1","stage":"implement","owner":"Editor","status":"done","inputs":["/goal"],"outputs":["/result"]}]}
 ```
 
-Keep the same acceptance ID through design, tests, PR, release checks, and results. Mark unknown values as hypotheses, never results.
+- The record has `schema_version: 1`, a stable `id`, nonempty `feature` and `goal`, and a nonempty ordered `handoffs` list. Use `acceptance: [{id, criterion}]` and release fields such as `version`, `requirements_version`, `required_checks`, `checks`, `review`, `readiness.authority`, `release`, and `observation` at top level only as the work applies; add named payloads for other facts such as `result`, scope, design, verification, risks, recovery, measurements, and artifacts. Store facts once and refer to code, logs, approvals, and artifacts; never put secrets in the record or its views. A release record's `target` is the release environment, not the goal.
+- Each handoff event has a unique `id`, `stage` (`plan`, `design`, `implement`, `verify`, `release`, or `observe`), `owner`, `status` (`done`, `pending`, or `blocked`), and `inputs` and `outputs` arrays of local JSON Pointers to actual facts in this record. A done event has at least one output; pending or blocked events may have none. Optional fields are `decision`, `skills` really used, `acceptance_ids`, `evidence` references, and `next` (`owner`, `action`, optional `stage`) for an open handover.
+- A small handoff can use a single stage; no full lifecycle is forced. Add new events with new ids for revisits and returns, and keep pointers meaningful when facts change. The record carries no separate overall status or editable prose shadow; generated views show the latest event's `next` and the history in order.
+
+Keep the same acceptance ID through design, tests, PR, release checks, and results. Mark unknown values as hypotheses, never results. Handoffs at any scale, including delegation, use this record: a small example is `assets/handoff.minimal.json` and the full saved-search walkthrough is `assets/handoff.example.json`.
 
 ## Evidence reuse and invalidation
 
@@ -36,7 +37,7 @@ Evidence holds for its requirement version, acceptance IDs, build, environment, 
 
 User instructions, then project rules (`AGENTS.md`), then this skill; record conflicts. Read only the linked part needed.
 
-- [agent-workspace](../agent-workspace/SKILL.md): workspace, briefs, and cleanup. Decide required and mapped tests per [test-scope.md](../agent-workspace/references/test-scope.md). Handle unexpected findings per [brief-common.md](../agent-workspace/references/brief-common.md#handling-findings).
+- [agent-workspace](../agent-workspace/SKILL.md): workspace, structured briefs and handoffs, and cleanup; it also works standalone. Decide required and mapped tests per [test-scope.md](../agent-workspace/references/test-scope.md). Handle unexpected findings per [brief-common.md](../agent-workspace/references/brief-common.md#handling-findings).
 - [review-policy](../review-policy/SKILL.md): whether independent review is needed, depth, approval, and rounds, including its limited exemption. [fresh-doc-audit](../fresh-doc-audit/SKILL.md) can supply the documentation review. Human approval at depth H is separate from release permission.
 - [model-routing](../model-routing/SKILL.md): chooses the delegate target only.
 - [fddd](../fddd/SKILL.md), [ui-guidelines](../ui-guidelines/SKILL.md): domain/formal work or product UI when applicable.
@@ -45,4 +46,4 @@ Act within the scope explicitly permitted by the user or project rules, includin
 
 ## Optional offline check
 
-The optional offline checker and trial summary, with schema, stage rules, and commands, are in [evidence.md](references/evidence.md) and the README. It checks recorded consistency and summarizes trials; it reads records only and never replaces tests, review, approval, or a human release decision.
+The optional offline checker, view renderer, and trial summary, with schema, stage rules, examples, and commands, are in [evidence.md](references/evidence.md) and the README. `check FILE --stage handoff` validates handoffs; new-format `ready`, `released`, and `observed` checks also validate them. Release-only JSON without `schema_version` or `handoffs` keeps the existing check behavior, and `summarize` handles the separate trial JSONL stream only. `view FILE --format html|markdown --lang ja|en` prints a view to stdout for redirection to a separate file. These tools read local records only and never replace tests, review, approval, or a human release decision, grant permission, or publish anything.

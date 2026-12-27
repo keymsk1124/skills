@@ -1,0 +1,367 @@
+{
+  "note": "Fictional example: all names, versions, and evidence references are invented.",
+  "schema_version": 1,
+  "id": "saved-search-restore-1.4.0",
+  "feature": "Restore saved searches on revisit",
+  "version": "1.4.0",
+  "requirements_version": "req-1.4",
+  "target": "production web",
+  "goal": "Returning users can reopen a saved search and see the same filters and results.",
+  "acceptance": [
+    {
+      "id": "AC1",
+      "criterion": "A returning user opens a saved search and sees the same filters and result set."
+    }
+  ],
+  "problem": {
+    "observation": "Returning users open a saved search and re-enter date range, category, and sort order because only the name is kept.",
+    "evidence": "Qualitative support notes and a few observed sessions; no measured baseline exists yet.",
+    "validation": "Measure current re-entry and restore behavior from existing events or a session sample, test the expectation with five returning users in a clickable prototype, and instrument restore attempts and successes before wider rollout.",
+    "hypothesis": "At least 70% of returning sessions restore a saved search within the agreed window; confirm the baseline and whether the measure reflects the user goal before rollout."
+  },
+  "scope": {
+    "mvp": "Restore saved-search filters for signed-in returning users on the existing search surface.",
+    "in_scope": [
+      "Persist the normalized filter set with each saved search and restore it for the owner",
+      "Backfill existing saved-search rows with schema version 1"
+    ],
+    "non_goals": [
+      "Sharing saved searches",
+      "Cross-account sync",
+      "Saved result snapshots"
+    ],
+    "priority": "P1 because it removes repeated work on an existing path.",
+    "options": [
+      {
+        "id": "A",
+        "choice": "Persist the normalized filter set with the saved search and restore it for the owner, including backfill migration and an owner-only permission boundary.",
+        "decision": "chosen"
+      },
+      {
+        "id": "B",
+        "choice": "Keep filters in browser local storage only.",
+        "decision": "rejected",
+        "reason": "It survives a new session in the same browser profile, but fails for a returning user on another device or browser profile and when storage is cleared."
+      },
+      {
+        "id": "C",
+        "choice": "Do not build.",
+        "decision": "fallback",
+        "reason": "Keep it as the fallback if measurement shows high current success or the prototype shows users do not expect filters to return."
+      }
+    ]
+  },
+  "design": {
+    "data": "saved_search stores owner, name, a schema-versioned normalized filter payload, and timestamps; existing rows receive schema version 1 by backfill; account deletion removes owned rows.",
+    "api_contracts": "Read and write endpoints validate the payload, return the schema version and validation errors, reject unknown newer fields on write, and let older clients ignore them on read.",
+    "permissions": "Only the owner reads or writes filter payloads; support sees metadata unless an audited access path applies.",
+    "operations": "Feature flag saved_search_restore gates the read and restore path; turning it off restores previous behavior.",
+    "compatibility_and_migration": "The additive payload keeps old saved searches readable; rollback leaves stored payloads harmless.",
+    "observability": "Record restore attempt, success, and failure without raw query text; dashboard restore success, result-view rate, and errors against AC1.",
+    "review_path": "Persistent migration and the permission boundary change require review-policy depth H with independent review and human approval; release permission is recorded separately."
+  },
+  "risks": [
+    {
+      "id": "R1",
+      "risk": "Backfill assigns schema version 1 inconsistently or duplicates normalized filters for existing saved searches.",
+      "owner": "Design lead",
+      "mitigation": "Idempotent additive backfill keyed by saved search id, with before and after payload validation."
+    },
+    {
+      "id": "R2",
+      "risk": "Restored or backfilled filter contents become visible beyond the owner.",
+      "owner": "Design lead",
+      "mitigation": "Owner-only permission tests and audited metadata-only support access."
+    }
+  ],
+  "implementation": {
+    "slices": [
+      {
+        "id": "S1",
+        "change": "Persist, read, and backfill the schema-versioned normalized filter payload behind saved_search_restore, with tests mapped to AC1 and validation error cases.",
+        "acceptance_ids": ["AC1"]
+      },
+      {
+        "id": "S2",
+        "change": "Restore filters into the search surface with loading, empty, and error states, a browser flow, and event checks for AC1.",
+        "acceptance_ids": ["AC1"]
+      }
+    ],
+    "changed_work": ["pr/saved-search-restore", "build/1.4.0"],
+    "limitations": [
+      "Restore applies to signed-in returning users on the existing search surface only; sharing and cross-account sync remain out of scope."
+    ]
+  },
+  "verification": {
+    "commands": [
+      {
+        "command": "python3 -m unittest tests.test_saved_search",
+        "scope": "normalized filter payload, schema version 1 backfill, owner-only permissions, and validation errors",
+        "check_ids": ["unit-tests"]
+      },
+      {
+        "command": "browser-flow saved-search-revisit",
+        "scope": "AC1 restore and result parity on the search surface",
+        "check_ids": ["browser-flow"]
+      }
+    ],
+    "unresolved_risks": []
+  },
+  "rollout": {
+    "stages": [
+      {
+        "exposure": "5% of signed-in users",
+        "duration": "24 hours",
+        "entry_criteria": "Release permission CHG-7 is recorded and recovery is ready.",
+        "decision_owner": "Release manager"
+      },
+      {
+        "exposure": "50% of signed-in users",
+        "duration": "24 hours",
+        "entry_criteria": "No stop threshold is reached in the 5% window.",
+        "decision_owner": "Release manager"
+      },
+      {
+        "exposure": "100% of signed-in users",
+        "duration": "through the observation window",
+        "entry_criteria": "No stop threshold is reached in the 50% window.",
+        "decision_owner": "Release manager"
+      }
+    ],
+    "stop_thresholds": [
+      "Restore failures above 2%",
+      "Search 5xx above 0.5% of requests",
+      "Confirmed user harm"
+    ],
+    "communication": "Support guidance and release notes are ready before 5% exposure, and the release manager answers questions.",
+    "monitoring": "Dashboard and alerts for restore failure, result-view rate, and 5xx, watched by the release manager in each window."
+  },
+  "required_checks": [
+    {
+      "id": "unit-tests",
+      "acceptance": ["AC1"]
+    },
+    {
+      "id": "browser-flow",
+      "acceptance": ["AC1"]
+    }
+  ],
+  "checks": [
+    {
+      "id": "unit-tests",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/unit",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Unit tests run against the same source revision in CI and do not depend on production configuration or data."
+      }
+    },
+    {
+      "id": "browser-flow",
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "CI",
+      "status": "passed",
+      "evidence": "ci/run-1042/browser-flow",
+      "reuse": {
+        "version": "1.4.0",
+        "requirements_version": "req-1.4",
+        "target": "production web",
+        "reason": "Browser flow runs the release build with saved-search fixtures in CI, covering restore and result parity for AC1; only the host and telemetry endpoints differ from production web and the flow uses neither."
+      }
+    }
+  ],
+  "review": {
+    "version": "1.4.0",
+    "requirements_version": "req-1.4",
+    "depth": "H",
+    "independent": true,
+    "conclusion": "pass",
+    "evidence": "review/ticket-18",
+    "reason": "Persistent data migration for the schema version 1 backfill and a permission boundary change for owner-only filter payload access require review-policy depth H with independent review and human approval.",
+    "human_approval": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "approved": true,
+      "approver": "Product owner",
+      "evidence": "approval/ticket-18-human"
+    }
+  },
+  "open_major_issues": [],
+  "readiness": {
+    "authority": {
+      "version": "1.4.0",
+      "requirements_version": "req-1.4",
+      "target": "production web",
+      "approved_by": "Release manager",
+      "evidence": "change/CHG-7"
+    },
+    "environment": "production web",
+    "environment_ready": true,
+    "recovery": "Turn off feature flag saved_search_restore first; redeploy build 1.3.2 if needed. Stored payloads remain harmless. The release manager owns recovery.",
+    "stop": "Disable feature flag saved_search_restore"
+  },
+  "release": {
+    "version": "1.4.0",
+    "target": "production web",
+    "released_at": "2025-01-15T10:00:00Z",
+    "evidence": "deploy/log-55",
+    "smoke": {
+      "version": "1.4.0",
+      "target": "production web",
+      "status": "passed",
+      "evidence": "smoke/run-55"
+    }
+  },
+  "observation": {
+    "version": "1.4.0",
+    "target": "production web",
+    "metric": "Share of returning sessions that restore a saved search",
+    "direction": "at_least",
+    "target_value": 70,
+    "measured_value": 34,
+    "unit": "%",
+    "measured_at": "2025-01-22",
+    "evidence": "analytics/query-9",
+    "result": "not_met",
+    "stop_condition_met": false,
+    "decision": "fix",
+    "decision_reason": "Restoration is below the 70% target and result-set mismatches appear; keep saved_search_restore off and fix the mismatch.",
+    "decision_evidence": "review/2025-01-23"
+  },
+  "handoffs": [
+    {
+      "id": "h1-plan",
+      "stage": "plan",
+      "owner": "Product owner",
+      "status": "done",
+      "inputs": ["/goal", "/problem"],
+      "outputs": ["/scope", "/acceptance"],
+      "decision": "Persist the normalized filter set with each saved search and restore it for the owner; defer sharing, cross-account sync, and saved result snapshots.",
+      "skills": ["product-delivery"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["support/notes-saved-search", "research/prototype-5-users"],
+      "next": {
+        "stage": "design",
+        "owner": "Design lead",
+        "action": "Define the schema-versioned normalized payload, backfill, owner-only permission boundary, validation plan, and risks."
+      }
+    },
+    {
+      "id": "h2-design",
+      "stage": "design",
+      "owner": "Design lead",
+      "status": "done",
+      "inputs": ["/scope", "/acceptance"],
+      "outputs": ["/design", "/risks", "/required_checks"],
+      "decision": "Store owner, name, schema-versioned normalized filters, and timestamps; backfill existing rows to schema version 1; limit filter payload access to the owner; gate restore with saved_search_restore; treat the migration and permission boundary as review depth H.",
+      "skills": ["product-delivery", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["design/saved-search-payload.md", "design/migration-and-permissions.md"],
+      "next": {
+        "stage": "implement",
+        "owner": "Implementer",
+        "action": "Build the normalized payload persistence and backfill, then restore filters on the search surface behind saved_search_restore."
+      }
+    },
+    {
+      "id": "h3-implement",
+      "stage": "implement",
+      "owner": "Implementer",
+      "status": "done",
+      "inputs": ["/design", "/risks", "/acceptance", "/required_checks"],
+      "outputs": ["/implementation", "/checks"],
+      "decision": "Deliver the normalized payload persistence and backfill first, then restore filters with loading, empty, and error states; record unit-tests and browser-flow results for build 1.4.0.",
+      "skills": ["product-delivery", "agent-workspace"],
+      "acceptance_ids": ["AC1"],
+      "evidence": [
+        "pr/saved-search-restore",
+        "ci/run-1042/unit",
+        "ci/run-1042/browser-flow"
+      ],
+      "next": {
+        "stage": "verify",
+        "owner": "Reviewer and verifier",
+        "action": "Run independent depth-H review on review/ticket-18 and record human approval separately from release permission."
+      }
+    },
+    {
+      "id": "h4-verify",
+      "stage": "verify",
+      "owner": "Reviewer and verifier",
+      "status": "done",
+      "inputs": ["/implementation", "/acceptance", "/required_checks", "/checks"],
+      "outputs": ["/verification", "/review"],
+      "decision": "Both required checks passed for build 1.4.0; independent review at depth H passed on review/ticket-18 and the product owner approved the change separately from release permission.",
+      "skills": ["product-delivery", "agent-workspace", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": [
+        "review/ticket-18",
+        "approval/ticket-18-human",
+        "ci/run-1042/unit",
+        "ci/run-1042/browser-flow"
+      ],
+      "next": {
+        "stage": "release",
+        "owner": "Release manager",
+        "action": "Record release permission in CHG-7, confirm recovery, and release build 1.4.0 to production web."
+      }
+    },
+    {
+      "id": "h5-release",
+      "stage": "release",
+      "owner": "Release manager",
+      "status": "done",
+      "inputs": ["/verification", "/review", "/checks", "/design"],
+      "outputs": ["/readiness", "/release"],
+      "decision": "Release permission CHG-7 is recorded separately from the depth-H human review approval; release build 1.4.0 to production web, publish smoke/run-55, and start staged rollout from 5%.",
+      "skills": ["product-delivery", "review-policy"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["change/CHG-7", "deploy/log-55", "smoke/run-55"],
+      "next": {
+        "stage": "observe",
+        "owner": "Product owner",
+        "action": "Watch the 5% to 50% to 100% rollout against stop thresholds and measure the restore rate over the observation window."
+      }
+    },
+    {
+      "id": "h6-observe",
+      "stage": "observe",
+      "owner": "Product owner",
+      "status": "done",
+      "inputs": ["/release", "/verification", "/checks"],
+      "outputs": ["/observation"],
+      "decision": "Measured 34% restore against the 70% target with no stop-threshold breach; record not_met and decision fix with review/2025-01-23, keep saved_search_restore off, and add a contract check for restored result sets.",
+      "skills": ["product-delivery"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["analytics/query-9", "review/2025-01-23"],
+      "next": {
+        "stage": "implement",
+        "owner": "Implementer",
+        "action": "Fix the result-set mismatch, add the contract check, and hand back fresh verification evidence."
+      }
+    },
+    {
+      "id": "h7-fix-implement",
+      "stage": "implement",
+      "owner": "Implementer",
+      "status": "pending",
+      "inputs": ["/observation", "/checks"],
+      "outputs": [],
+      "decision": "Add a contract check comparing restored result sets with the original filters, fix the mismatch, re-verify AC1 on the fixed build, and re-obtain only affected evidence.",
+      "skills": ["product-delivery", "agent-workspace"],
+      "acceptance_ids": ["AC1"],
+      "evidence": ["analytics/query-9", "review/2025-01-23"],
+      "next": {
+        "stage": "verify",
+        "owner": "Reviewer and verifier",
+        "action": "After the fix, re-verify AC1 on the fixed build and re-obtain only affected evidence."
+      }
+    }
+  ]
+}

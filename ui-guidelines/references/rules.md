@@ -118,7 +118,7 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 Lock the font stack, type sizes and weights, spacing scale, corner radii, and elevation limits before building. Specify 4–6 core colors per mode in HEX by role, with separate control and status tokens. Pass the values and the list of excluded decorations to anyone implementing the design.
 
-Reuse existing tokens and fill gaps from the project's brand. Use the shared Mint defaults when the user requests Mint or when the user and project leave the visual identity open.
+In design step 3, match the product's character by keeping existing tokens and deriving only missing values from its established brand. When neither the user nor the project specifies a visual identity, use the shared Mint defaults below. An explicit request for Mint takes precedence within the requested scope.
 
 #### Shared product defaults — Mint
 

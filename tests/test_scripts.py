@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -22,11 +23,14 @@ SCAN_DELTA = ROOT / 'fresh-doc-audit/scripts/scan_delta.sh'
 
 
 ROUTING = ROOT / 'model-routing'
+DELIVERY_ASSETS = ROOT / 'product-delivery/assets'
 
 sys.path.insert(0, str(ROUTING / 'scripts'))
 sys.path.insert(0, str(ROOT / 'decision-check/scripts'))
+sys.path.insert(0, str(ROOT / 'product-delivery/scripts'))
 import assist
 import decision_check
+import delivery_view
 import route_eval
 
 
@@ -157,6 +161,192 @@ class Installation(unittest.TestCase):
         self.assertEqual(note.read_text(), 'local copy')
         self.assertTrue(foreign.is_symlink())
         self.assertEqual(foreign.resolve(), local.resolve())
+
+
+class DeliveryViewReviewRegressions(unittest.TestCase):
+    def load(self, name):
+        return json.loads((DELIVERY_ASSETS / name).read_text(encoding='utf-8'))
+
+    def render_all(self, record):
+        for fmt in ('markdown', 'html'):
+            for lang in ('ja', 'en'):
+                yield fmt, lang, delivery_view.render(record, fmt, lang)
+
+    def summary_text(self, fmt, lang, text):
+        if fmt == 'markdown':
+            heading = '## 現在地と判断' if lang == 'ja' else '## Current status and judgment'
+            body = text.split(heading, 1)[1]
+            return body.split('\n## ', 1)[0]
+        label = '現在地と判断' if lang == 'ja' else 'Current status and judgment'
+        start = text.index('<section aria-label="%s">' % label)
+        return text[start:text.index('</section>', start)]
+
+    def html_section(self, document, section_id):
+        start = document.index('<section id="%s"' % section_id)
+        return document[start:document.index('</section>', start)]
+
+    def test_review_human_and_authority_show_scope_and_mismatches(self):
+        record = self.load('handoff.example.json')
+        record['review']['version'] = '1.3.9'
+        record['review']['requirements_version'] = 'req-old-1'
+        record['review']['human_approval']['version'] = '1.2.8'
+        record['review']['human_approval']['requirements_version'] = 'req-old-2'
+        record['readiness']['authority'].update(
+            version='1.3.7',
+            requirements_version='req-old-3',
+            target='staging web',
+        )
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                summary = self.summary_text(fmt, lang, text)
+                for actual in (
+                    '1.3.9', 'req-old-1', '1.2.8', 'req-old-2',
+                    '1.3.7', 'req-old-3', 'staging web',
+                ):
+                    self.assertIn(actual, summary)
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                self.assertGreaterEqual(summary.count(mismatch), 7)
+                self.assertIn(record['version'], summary)
+                self.assertIn(record['requirements_version'], summary)
+                self.assertIn(record['target'], summary)
+
+        example = self.load('handoff.example.json')
+        example['review']['version'] = '1.3.9'
+        example['review']['human_approval']['version'] = '1.3.9'
+        example['readiness']['authority']['target'] = 'staging web'
+        for lang in ('ja', 'en'):
+            with self.subTest(detail_lang=lang):
+                document = delivery_view.render(example, 'html', lang)
+                review = self.html_section(document, 'fact-review')
+                release = self.html_section(document, 'fact-release-section')
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                self.assertIn('1.3.9', review)
+                self.assertIn(mismatch, review)
+                self.assertIn('staging web', release)
+                self.assertIn(mismatch, release)
+
+    def test_review_and_authority_show_missing_scope_explicitly(self):
+        record = {
+            'schema_version': 1,
+            'id': 'P1',
+            'feature': 'Probe',
+            'goal': 'Check missing scope.',
+            'version': '1.0.0',
+            'requirements_version': 'req-1',
+            'target': 'production',
+            'review': {
+                'depth': 'M',
+                'conclusion': 'pass',
+                'independent': True,
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            'readiness': {
+                'authority': {
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+            'handoffs': [
+                {
+                    'id': 'h1',
+                    'stage': 'verify',
+                    'owner': 'Verifier',
+                    'status': 'done',
+                    'inputs': [],
+                    'outputs': ['/review'],
+                }
+            ],
+        }
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                summary = self.summary_text(fmt, lang, text)
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                self.assertGreaterEqual(summary.count(missing), 7)
+
+    def test_missing_required_check_remains_visible_with_existing_results(self):
+        cases = (
+            ('handoff.example.json', 'en', '## Checks', 'Passed', 'Not recorded'),
+            ('handoff.example.ja.json', 'ja', '## 検証', '合格', '未記録'),
+        )
+        for name, lang, heading, passed, missing in cases:
+            record = self.load(name)
+            record['checks'] = [
+                item for item in record['checks'] if item.get('id') != 'browser-flow'
+            ]
+            with self.subTest(lang=lang, fmt='markdown'):
+                text = delivery_view.render(record, 'markdown', lang)
+                section = text.split(heading, 1)[1].split('\n## ', 1)[0]
+                self.assertIn('unit-tests', section)
+                self.assertIn(passed, section)
+                self.assertIn('browser-flow', section)
+                self.assertIn(missing, section)
+            with self.subTest(lang=lang, fmt='html'):
+                document = delivery_view.render(record, 'html', lang)
+                section = self.html_section(document, 'fact-checks')
+                self.assertIn('unit-tests', section)
+                self.assertIn(passed, section)
+                self.assertIn('browser-flow', section)
+                self.assertIn(missing, section)
+
+    def test_single_field_result_keeps_key_in_both_views(self):
+        for fmt in ('markdown', 'html'):
+            outputs = {}
+            for key in ('failed', 'passed'):
+                record = self.load('handoff.minimal.json')
+                record['handoffs'][0]['stage'] = 'verify'
+                record['result'] = {key: 1}
+                text = delivery_view.render(record, fmt, 'en')
+                self.assertIn(key, text)
+                self.assertIn('1', text)
+                outputs[key] = text
+            with self.subTest(fmt=fmt):
+                self.assertNotEqual(outputs['failed'], outputs['passed'])
+
+    def test_record_id_pointer_links_to_existing_destination(self):
+        record = self.load('handoff.minimal.json')
+        record['handoffs'][0]['inputs'].append('/id')
+        for lang in ('ja', 'en'):
+            with self.subTest(lang=lang):
+                document = delivery_view.render(record, 'html', lang)
+                ids = set(re.findall(r'id="([^"]+)"', document))
+                links = re.findall(
+                    r'<a href="#([^"]+)" title="/id">', document
+                )
+                self.assertTrue(links)
+                for target in links:
+                    self.assertIn(target, ids)
+                for target in re.findall(r'href="#([^"]+)"', document):
+                    self.assertIn(target, ids)
+
+    def test_view_body_wraps_long_references_everywhere(self):
+        document = delivery_view.render(
+            self.load('handoff.minimal.json'), 'html', 'en'
+        )
+        css = document.split('<style>', 1)[1].split('</style>', 1)[0]
+        body = re.search(r'(?:^|[},])\s*body\s*\{([^}]*)\}', css)
+        self.assertIsNotNone(body)
+        self.assertIn('overflow-wrap:anywhere', body.group(1))
+
+    def test_brief_reserves_target_for_release_environment(self):
+        english = (
+            ROOT / 'agent-workspace/references/brief-common.md'
+        ).read_text(encoding='utf-8')
+        japanese = (
+            ROOT / 'agent-workspace/references/brief-common.ja.md'
+        ).read_text(encoding='utf-8')
+        for marker in ('`scope.base`', '`scope.commit`'):
+            self.assertIn(marker, english)
+            self.assertIn(marker, japanese)
+        self.assertIn('`target` (release environment)', english)
+        self.assertNotIn('`target` (base branch', english)
+        self.assertIn('`target`（公開先の環境）', japanese)
+        self.assertNotIn('`target`（取り込み先のブランチ', japanese)
 
 
 class ModelRouting(unittest.TestCase):

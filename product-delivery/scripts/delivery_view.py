@@ -43,6 +43,9 @@ TEXT_PAIRS = [
     ("acceptance_ids", "受入条件", "Acceptance criteria"),
     ("review_approval", "承認（レビュー）", "Approval (review)"),
     ("release_authority", "公開許可", "Release authority"),
+    ("coverage", "対象", "Coverage"),
+    ("mismatch", "不一致", "mismatch"),
+    ("record_short", "記録", "record"),
     ("release", "公開", "Release"),
     ("measurement", "効果測定", "Measurement"),
     ("review_exempt", "レビュー免除", "Review exemption"),
@@ -161,7 +164,7 @@ HTML_STYLE = """
 @media (prefers-color-scheme:dark){:root{--bg:#0f1216;--surface:#161a20;--surface-2:#1e242c;--text:#e7eaee;--muted:#a3adb9;--border:#323a45;--border-strong:#46505d;--accent:#8cc4ee;--code-bg:#20262e;--ok-bg:#163326;--ok-fg:#a5e2bd;--warn-bg:#362b15;--warn-fg:#f0d18b;--bad-bg:#3a1f1a;--bad-fg:#f2b1a6}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.65;overflow-wrap:break-word}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.65;overflow-wrap:anywhere}
 main{max-width:920px;margin:0 auto;padding:clamp(18px,4vw,40px) clamp(14px,4vw,32px) 44px}
 code{font-family:var(--mono);font-size:.85em;background:var(--code-bg);border-radius:4px;padding:.06em .3em;overflow-wrap:anywhere}
 a{color:var(--accent);text-underline-offset:2px}
@@ -454,7 +457,9 @@ def _build_anchors(record):
         anchors["feature"] = "fact-feature"
     if _get(record, "goal") is not MISSING:
         anchors["goal"] = "fact-goal"
-    meta_keys = ("id", "version", "requirements_version", "target", "schema_version")
+    if _get(record, "id") is not MISSING:
+        anchors["id"] = "fact-record-id"
+    meta_keys = ("version", "requirements_version", "target")
     if any(_get(record, key) is not MISSING for key in meta_keys):
         for key in meta_keys:
             if _get(record, key) is not MISSING:
@@ -555,20 +560,93 @@ def _flow_parts(event, core_refs):
     }
 
 
+def _scope_label(key, t):
+    return {
+        "version": t["version"],
+        "requirements_version": t["requirements_version"],
+        "target": t["target"],
+    }[key]
+
+
+def _scope_text(record, item, keys, lang, t):
+    parts = []
+    for key in keys:
+        expected = _get(record, key)
+        actual = _get(item, key)
+        if actual is MISSING and expected is MISSING:
+            continue
+        label = _scope_label(key, t)
+        if actual is MISSING or actual == "":
+            parts.append(
+                "%s %s%s"
+                % (label, t["unrecorded"], _paren(lang, t["coverage"]))
+            )
+            continue
+        shown = _scalar(actual, t)
+        if expected is not MISSING and actual != expected:
+            shown += _paren(
+                lang,
+                "%s: %s %s"
+                % (t["mismatch"], t["record_short"], _scalar(expected, t)),
+            )
+        parts.append("%s %s" % (label, shown))
+    return " / ".join(parts) if parts else None
+
+
+def _scope_rows(record, item, keys, lang, t):
+    rows = []
+    for key in keys:
+        expected = _get(record, key)
+        actual = _get(item, key)
+        if actual is MISSING and expected is MISSING:
+            continue
+        label = _esc(_scope_label(key, t))
+        if actual is MISSING or actual == "":
+            value = '<span class="unrecorded">%s</span>%s' % (
+                _esc(t["unrecorded"]),
+                _esc(_paren(lang, t["coverage"])),
+            )
+        else:
+            value = _esc(_scalar(actual, t))
+            if expected is not MISSING and actual != expected:
+                value += ' <span class="badge">%s: %s %s</span>' % (
+                    _esc(t["mismatch"]),
+                    _esc(t["record_short"]),
+                    _esc(_scalar(expected, t)),
+                )
+        rows.append((label, value))
+    return rows
+
+
 def _review_summary(record, lang, t, include_evidence=True):
     review = record.get("review")
     if not isinstance(review, dict):
         return None
+    coverage = _scope_text(
+        record, review, ("version", "requirements_version"), lang, t
+    )
     exempt = review.get("exempt")
     if exempt is not None:
+        parts = []
+        if coverage is not None:
+            parts.append("%s: %s" % (t["coverage"], coverage))
         if isinstance(exempt, dict):
-            return "%s: %s — %s" % (
-                t["review_exempt"],
-                _enum("exempt_", exempt.get("category"), t),
-                _scalar(exempt.get("reason"), t),
+            parts.append(
+                "%s: %s — %s"
+                % (
+                    t["review_exempt"],
+                    _enum("exempt_", exempt.get("category"), t),
+                    _scalar(exempt.get("reason"), t),
+                )
             )
-        return "%s: %s" % (t["review_exempt"], _value_summary(exempt, t, 120))
+        else:
+            parts.append(
+                "%s: %s" % (t["review_exempt"], _value_summary(exempt, t, 120))
+            )
+        return " / ".join(parts)
     parts = []
+    if coverage is not None:
+        parts.append("%s: %s" % (t["coverage"], coverage))
     if review.get("depth") is not None:
         parts.append("%s %s" % (t["depth"], _scalar(review.get("depth"), t)))
     if review.get("conclusion") is not None:
@@ -590,6 +668,11 @@ def _review_summary(record, lang, t, include_evidence=True):
         detail = "%s: %s" % (t["human_approval"], state)
         if human.get("approver") is not None:
             detail += _paren(lang, _scalar(human.get("approver"), t))
+        human_coverage = _scope_text(
+            record, human, ("version", "requirements_version"), lang, t
+        )
+        if human_coverage is not None:
+            detail += " / %s: %s" % (t["coverage"], human_coverage)
         parts.append(detail)
     if include_evidence:
         evidence = []
@@ -608,6 +691,11 @@ def _authority_summary(record, lang, t, include_evidence=True):
     if not isinstance(authority, dict):
         return None
     parts = []
+    coverage = _scope_text(
+        record, authority, ("version", "requirements_version", "target"), lang, t
+    )
+    if coverage is not None:
+        parts.append("%s: %s" % (t["coverage"], coverage))
     if authority.get("approved_by") is not None:
         parts.append(_scalar(authority.get("approved_by"), t))
     if include_evidence and authority.get("evidence") is not None:
@@ -869,7 +957,7 @@ def _html_header(record, t):
     title_tag = "<title>%s</title>" % _esc(title)
     out = [
         '<header class="doc-header">',
-        '<p class="eyebrow">%s <span>/</span> <code>%s</code></p>'
+        '<p class="eyebrow" id="fact-record-id">%s <span>/</span> <code>%s</code></p>'
         % (_esc(t["record"]), _esc(_scalar(record_id, t))),
         '<h1 id="fact-feature">%s</h1>'
         % (_esc(_scalar(feature, t)) if feature is not MISSING else _esc(t["unrecorded"])),
@@ -947,8 +1035,8 @@ def _html_summary(record, lang, t, latest):
     result = _get(record, "result")
     if result is not MISSING:
         if isinstance(result, dict) and len(result) == 1:
-            only = next(iter(result.values()))
-            if not isinstance(only, (dict, list, tuple)):
+            only_key, only = next(iter(result.items()))
+            if only_key == "change" and not isinstance(only, (dict, list, tuple)):
                 result_html = '<p>%s</p>' % _esc(
                     _scalar(only, t) if only is not None else t["unrecorded"]
                 )
@@ -1009,12 +1097,25 @@ def _html_checks_section(record, t):
         return None
     out = ['<section id="fact-checks"><h2>%s</h2>' % _esc(t["checks"])]
     checks = record.get("checks")
+    required = record.get("required_checks")
+    required_items = (
+        [
+            item
+            for item in required
+            if isinstance(item, dict) and item.get("id") is not None
+        ]
+        if isinstance(required, list)
+        else []
+    )
     if isinstance(checks, list) and checks:
         rows = []
+        rendered_ids = set()
         for item in checks:
             if not isinstance(item, dict):
                 rows.append("<li>%s</li>" % _esc(_value_summary(item, t, 120)))
                 continue
+            if item.get("id") is not None:
+                rendered_ids.add(_scalar(item.get("id"), t))
             head = []
             if item.get("id") is not None:
                 head.append("<strong>%s</strong>" % _esc(_scalar(item.get("id"), t)))
@@ -1042,18 +1143,25 @@ def _html_checks_section(record, t):
                         % (_esc(t["reuse"]), _esc(basis))
                     )
             rows.append("<li>%s</li>" % row)
+        for item in required_items:
+            if _scalar(item.get("id"), t) in rendered_ids:
+                continue
+            rows.append(
+                '<li><div class="row-head"><strong>%s</strong> %s</div></li>'
+                % (
+                    _esc(_scalar(item.get("id"), t)),
+                    _badge("not_run", t["unrecorded"]),
+                )
+            )
         out.append('<ul class="rows">%s</ul>' % "".join(rows))
     else:
-        required = record.get("required_checks")
-        if isinstance(required, list):
-            items = [
-                "<li><code>%s</code> %s</li>"
-                % (_esc(_scalar(item.get("id"), t)), _esc(t["unrecorded"]))
-                for item in required
-                if isinstance(item, dict) and item.get("id") is not None
-            ]
-            if items:
-                out.append('<ul class="list">%s</ul>' % "".join(items))
+        items = [
+            "<li><code>%s</code> %s</li>"
+            % (_esc(_scalar(item.get("id"), t)), _esc(t["unrecorded"]))
+            for item in required_items
+        ]
+        if items:
+            out.append('<ul class="list">%s</ul>' % "".join(items))
     issues = record.get("open_major_issues")
     if isinstance(issues, list) and issues:
         out.append(
@@ -1123,7 +1231,13 @@ def _html_release_section(record, lang, t):
         block = ['<div class="block" id="fact-authority"><h3>%s</h3>' % _esc(t["release_authority"])]
         authority = readiness.get("authority")
         if isinstance(authority, dict):
-            rows = []
+            rows = _scope_rows(
+                record,
+                authority,
+                ("version", "requirements_version", "target"),
+                lang,
+                t,
+            )
             if authority.get("approved_by") is not None:
                 rows.append((_esc(t["approver"]), _esc(_scalar(authority.get("approved_by"), t))))
             if authority.get("evidence") is not None:
@@ -1608,8 +1722,8 @@ def _render_markdown(record, lang):
     result = _get(record, "result")
     if result is not MISSING:
         if isinstance(result, dict) and len(result) == 1:
-            only = next(iter(result.values()))
-            if not isinstance(only, (dict, list, tuple)):
+            only_key, only = next(iter(result.items()))
+            if only_key == "change" and not isinstance(only, (dict, list, tuple)):
                 result_text = _md_escape(
                     _scalar(only, t) if only is not None else t["unrecorded"]
                 )
@@ -1662,22 +1776,29 @@ def _render_markdown(record, lang):
 
     if _has_checks(record):
         check_lines = []
+        rendered_ids = set()
         checks = record.get("checks")
         if isinstance(checks, list) and checks:
             for item in checks:
                 if isinstance(item, dict):
                     check_lines.append("- " + _md_check_line(item, lang, t))
+                    if item.get("id") is not None:
+                        rendered_ids.add(_scalar(item.get("id"), t))
                 else:
                     check_lines.append("- " + _md_escape(_value_summary(item, t, 100)))
-        else:
-            required = record.get("required_checks")
-            if isinstance(required, list):
-                for item in required:
-                    if isinstance(item, dict) and item.get("id") is not None:
-                        check_lines.append(
-                            "- %s: %s"
-                            % (_md_code(_scalar(item.get("id"), t)), _md_escape(t["unrecorded"]))
-                        )
+        required = record.get("required_checks")
+        if isinstance(required, list):
+            for item in required:
+                if not (isinstance(item, dict) and item.get("id") is not None):
+                    continue
+                key = _scalar(item.get("id"), t)
+                if key in rendered_ids:
+                    continue
+                rendered_ids.add(key)
+                check_lines.append(
+                    "- %s: %s"
+                    % (_md_code(key), _md_escape(t["unrecorded"]))
+                )
         issues = record.get("open_major_issues")
         if isinstance(issues, list) and issues:
             check_lines.append(

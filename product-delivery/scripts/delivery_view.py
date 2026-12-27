@@ -568,15 +568,23 @@ def _scope_label(key, t):
     }[key]
 
 
-def _scope_text(record, item, keys, lang, t):
-    parts = []
+def _scope_entries(record, item, keys, t, required):
+    entries = []
     for key in keys:
         expected = _get(record, key)
         actual = _get(item, key)
-        if actual is MISSING and expected is MISSING:
+        if actual == "":
+            actual = MISSING
+        if actual is MISSING and expected is MISSING and not required:
             continue
-        label = _scope_label(key, t)
-        if actual is MISSING or actual == "":
+        entries.append((_scope_label(key, t), actual, expected))
+    return entries
+
+
+def _scope_text(record, item, keys, lang, t, required=False):
+    parts = []
+    for label, actual, expected in _scope_entries(record, item, keys, t, required):
+        if actual is MISSING:
             parts.append(
                 "%s %s%s"
                 % (label, t["unrecorded"], _paren(lang, t["coverage"]))
@@ -593,15 +601,11 @@ def _scope_text(record, item, keys, lang, t):
     return " / ".join(parts) if parts else None
 
 
-def _scope_rows(record, item, keys, lang, t):
+def _scope_rows(record, item, keys, lang, t, required=False):
     rows = []
-    for key in keys:
-        expected = _get(record, key)
-        actual = _get(item, key)
-        if actual is MISSING and expected is MISSING:
-            continue
-        label = _esc(_scope_label(key, t))
-        if actual is MISSING or actual == "":
+    for label, actual, expected in _scope_entries(record, item, keys, t, required):
+        label_html = _esc(label)
+        if actual is MISSING:
             value = '<span class="unrecorded">%s</span>%s' % (
                 _esc(t["unrecorded"]),
                 _esc(_paren(lang, t["coverage"])),
@@ -614,7 +618,7 @@ def _scope_rows(record, item, keys, lang, t):
                     _esc(t["record_short"]),
                     _esc(_scalar(expected, t)),
                 )
-        rows.append((label, value))
+        rows.append((label_html, value))
     return rows
 
 
@@ -622,10 +626,20 @@ def _review_summary(record, lang, t, include_evidence=True):
     review = record.get("review")
     if not isinstance(review, dict):
         return None
-    coverage = _scope_text(
-        record, review, ("version", "requirements_version"), lang, t
-    )
     exempt = review.get("exempt")
+    has_decision = any(key != "exempt" for key in review)
+    coverage = (
+        _scope_text(
+            record,
+            review,
+            ("version", "requirements_version"),
+            lang,
+            t,
+            required=True,
+        )
+        if has_decision
+        else None
+    )
     if exempt is not None:
         parts = []
         if coverage is not None:
@@ -656,7 +670,7 @@ def _review_summary(record, lang, t, include_evidence=True):
     elif review.get("independent") is False:
         parts.append(t["independent_no"])
     human = review.get("human_approval")
-    if isinstance(human, dict):
+    if isinstance(human, dict) and human:
         approved = human.get("approved")
         state = (
             t["approved"]
@@ -669,7 +683,12 @@ def _review_summary(record, lang, t, include_evidence=True):
         if human.get("approver") is not None:
             detail += _paren(lang, _scalar(human.get("approver"), t))
         human_coverage = _scope_text(
-            record, human, ("version", "requirements_version"), lang, t
+            record,
+            human,
+            ("version", "requirements_version"),
+            lang,
+            t,
+            required=True,
         )
         if human_coverage is not None:
             detail += " / %s: %s" % (t["coverage"], human_coverage)
@@ -691,8 +710,17 @@ def _authority_summary(record, lang, t, include_evidence=True):
     if not isinstance(authority, dict):
         return None
     parts = []
-    coverage = _scope_text(
-        record, authority, ("version", "requirements_version", "target"), lang, t
+    coverage = (
+        _scope_text(
+            record,
+            authority,
+            ("version", "requirements_version", "target"),
+            lang,
+            t,
+            required=True,
+        )
+        if authority
+        else None
     )
     if coverage is not None:
         parts.append("%s: %s" % (t["coverage"], coverage))
@@ -1231,12 +1259,17 @@ def _html_release_section(record, lang, t):
         block = ['<div class="block" id="fact-authority"><h3>%s</h3>' % _esc(t["release_authority"])]
         authority = readiness.get("authority")
         if isinstance(authority, dict):
-            rows = _scope_rows(
-                record,
-                authority,
-                ("version", "requirements_version", "target"),
-                lang,
-                t,
+            rows = (
+                _scope_rows(
+                    record,
+                    authority,
+                    ("version", "requirements_version", "target"),
+                    lang,
+                    t,
+                    required=True,
+                )
+                if authority
+                else []
             )
             if authority.get("approved_by") is not None:
                 rows.append((_esc(t["approver"]), _esc(_scalar(authority.get("approved_by"), t))))

@@ -269,6 +269,161 @@ class DeliveryViewReviewRegressions(unittest.TestCase):
                 missing = '未記録' if lang == 'ja' else 'Not recorded'
                 self.assertGreaterEqual(summary.count(missing), 7)
 
+    def test_missing_authority_target_in_reproduction_is_shown(self):
+        for name in ('handoff.example.json', 'handoff.example.ja.json'):
+            record = self.load(name)
+            record['handoffs'] = record['handoffs'][:4]
+            record.pop('release', None)
+            record.pop('observation', None)
+            record.pop('target', None)
+            record['readiness']['authority'].pop('target', None)
+            for fmt, lang, text in self.render_all(record):
+                with self.subTest(name=name, fmt=fmt, lang=lang):
+                    summary = self.summary_text(fmt, lang, text)
+                    missing = '未記録' if lang == 'ja' else 'Not recorded'
+                    target_label = '公開先' if lang == 'ja' else 'Release target'
+                    if fmt == 'markdown':
+                        marker = (
+                            '**公開許可:**' if lang == 'ja'
+                            else '**Release authority:**'
+                        )
+                        line = next(
+                            row for row in summary.splitlines() if marker in row
+                        )
+                        self.assertIn(target_label, line)
+                        self.assertIn(missing, line)
+                    else:
+                        self.assertIn(target_label, summary)
+                        self.assertIn(missing, summary)
+                        detail = self.html_section(text, 'fact-release-section')
+                        self.assertIn(target_label, detail)
+                        self.assertIn(missing, detail)
+
+    def test_decisions_with_absent_scope_show_missing_coverage(self):
+        record = {
+            'schema_version': 1,
+            'id': 'D1',
+            'feature': 'Probe',
+            'goal': 'Check absent scope.',
+            'review': {
+                'depth': 'H',
+                'independent': True,
+                'conclusion': 'pass',
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            'readiness': {
+                'authority': {
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+            'handoffs': [
+                {
+                    'id': 'h1',
+                    'stage': 'verify',
+                    'owner': 'Verifier',
+                    'status': 'done',
+                    'inputs': [],
+                    'outputs': ['/review'],
+                }
+            ],
+        }
+        for fmt, lang, text in self.render_all(record):
+            with self.subTest(fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                summary = self.summary_text(fmt, lang, text)
+                self.assertGreaterEqual(summary.count(missing), 7)
+                if fmt == 'html':
+                    review = self.html_section(text, 'fact-review')
+                    release = self.html_section(text, 'fact-release-section')
+                    self.assertGreaterEqual(review.count(missing), 4)
+                    self.assertGreaterEqual(release.count(missing), 3)
+
+    def test_exemption_empty_entries_and_matching_scope_stay_compact(self):
+        exempt = self.load('handoff.minimal.json')
+        exempt.update(version='1.0.0', requirements_version='req-1')
+        exempt['review'] = {
+            'exempt': {
+                'category': 'typo',
+                'reason': 'Only fixes a spelling mistake.',
+            }
+        }
+        for fmt, lang, text in self.render_all(exempt):
+            with self.subTest(case='exempt', fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                self.assertNotIn(missing, self.summary_text(fmt, lang, text))
+                if fmt == 'html':
+                    review = self.html_section(text, 'fact-review')
+                    self.assertNotIn(missing, review)
+
+        empty = self.load('handoff.minimal.json')
+        empty.update(
+            version='1.0.0',
+            requirements_version='req-1',
+            target='production',
+            review={},
+            readiness={'authority': {}},
+        )
+        minimal = self.load('handoff.minimal.json')
+        for label, record in (('empty', empty), ('minimal', minimal)):
+            for fmt, lang, text in self.render_all(record):
+                with self.subTest(case=label, fmt=fmt, lang=lang):
+                    missing = '未記録' if lang == 'ja' else 'Not recorded'
+                    self.assertNotIn(missing, self.summary_text(fmt, lang, text))
+                    if fmt == 'html':
+                        for section_id in ('fact-review', 'fact-release-section'):
+                            if ('<section id="%s"' % section_id) in text:
+                                section = self.html_section(text, section_id)
+                                self.assertNotIn(missing, section)
+
+        matching = self.load('handoff.minimal.json')
+        matching.update(
+            version='1.0.0',
+            requirements_version='req-1',
+            target='production',
+            review={
+                'version': '1.0.0',
+                'requirements_version': 'req-1',
+                'depth': 'M',
+                'conclusion': 'pass',
+                'independent': True,
+                'evidence': 'review/1',
+                'reason': 'Checked.',
+                'human_approval': {
+                    'version': '1.0.0',
+                    'requirements_version': 'req-1',
+                    'approved': True,
+                    'approver': 'Owner',
+                    'evidence': 'approval/1',
+                },
+            },
+            readiness={
+                'authority': {
+                    'version': '1.0.0',
+                    'requirements_version': 'req-1',
+                    'target': 'production',
+                    'approved_by': 'Release manager',
+                    'evidence': 'change/1',
+                }
+            },
+        )
+        for fmt, lang, text in self.render_all(matching):
+            with self.subTest(case='matching', fmt=fmt, lang=lang):
+                missing = '未記録' if lang == 'ja' else 'Not recorded'
+                mismatch = '不一致' if lang == 'ja' else 'mismatch'
+                summary = self.summary_text(fmt, lang, text)
+                self.assertNotIn(missing, summary)
+                self.assertNotIn(mismatch, summary)
+                self.assertIn('1.0.0', summary)
+                self.assertIn('req-1', summary)
+                self.assertIn('production', summary)
+
     def test_missing_required_check_remains_visible_with_existing_results(self):
         cases = (
             ('handoff.example.json', 'en', '## Checks', 'Passed', 'Not recorded'),

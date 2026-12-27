@@ -114,11 +114,32 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 4-1. Provide concrete tokens and prohibitions up front instead of vague adjectives
 
-**Rule:** Ambiguous instructions such as "make it modern and clean" invite a return to generic SaaS templates. Before work, lock the following as concrete values and state "do not add decoration beyond the specification":
-- Specific font names, size scale, and weights
-- A role-assigned color palette (4–6 colors as HEX values)
-- Spacing basis (for example, a 4px base) and caps on corner radius and elevation
-- An explicit prohibition list (for example, no gradient backgrounds, no drop shadows)
+**Rule**
+
+Lock the font stack, type sizes and weights, spacing scale, corner radii, and elevation limits before building. Specify 4–6 core colors per mode in HEX by role, with separate control and status tokens. Pass the values and the list of excluded decorations to anyone implementing the design.
+
+Reuse existing tokens and fill gaps from the project's brand. Use the shared Mint defaults when the user requests Mint or when the user and project leave the visual identity open.
+
+#### Shared product defaults — Mint
+
+Define these roles once in the product's token system. Use the same roles across screens and switch values with the active theme.
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Canvas | `#FFFFFF` | `#101012` |
+| Primary text | `#151518` | `#F7F7F9` |
+| Secondary text | `#656569` | `#ADADB5` |
+| Decorative divider | `#E7E7EB` | `#303034` |
+| Control outline | `#85858A` | `#929298` |
+| Selected surface | `#F1F1F4` | `#242427` |
+| Mint action fill and focus ring | `#007F64` | `#32D5AA` |
+| Text and icons on mint | `#FFFFFF` | `#101012` |
+
+- **Actions and selection.** Reserve mint for the main action, such as Add or Record, and keyboard focus. Separate the 3px focus ring from the control with a 3px gap. A read-only view can stay neutral. For tabs and filters, pair the selected surface with stronger text or a checkmark. Keep backgrounds, dividers, and data marks neutral.
+- **Status and data.** Give status its own tokens and a text or shape cue. Where green signals a price decline, use primary text color for the chart marker and focus outline, and pair gains and losses with `+` and `−`.
+- **Type.** Use the same system font stack across products. On the web use `-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", system-ui, sans-serif`. Set secondary text at 13–14px, body at 15–16px (400–500), and headings at 20–28px (600–700). Use 26px for featured comparison values and up to 56px for a single key figure. Align digits as in 4-3.
+- **Spacing and shape.** Use a 4px base, 8–12px gaps, and 16–24px page insets. Give primary buttons a 12px radius and at least 44px height. Use circles for standalone add buttons and completion checkboxes. Keep resting surfaces flat, with 1px dividers where needed.
+- **Checks.** In each supported mode, measure contrast for the rendered action label against its fill and for the focus ring against adjacent surfaces (4-5). Check that selection and status remain distinguishable without hue.
 
 ### 4-2. Avoid default flashy palettes and assign colors by role
 

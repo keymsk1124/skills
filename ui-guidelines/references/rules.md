@@ -25,9 +25,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 1-3. Critique after generation and remove more elements
 
-**Avoid:** Leaving unrequested decorative elements or excess helper UI in place (for example, greetings such as "Welcome back, Sam...", unnecessary groups of KPI summary cards, unused filter tabs, or redundant meta information on each row such as "Booked 3 days ago on the website").
+**Avoid:** Leaving unrequested decorative elements or excess helper UI in place (for example, greetings such as "Welcome back, Sam...", unnecessary groups of KPI summary cards, unused filter tabs, or redundant meta information on each row such as "Booked 3 days ago on the website"), or numbering parallel features or benefits as if they were steps.
 
-**Do instead:** Define in one sentence the task the user wants to accomplish on that screen, and remove elements that do not directly contribute to it.
+**Do instead:** Define in one sentence the task the user wants to accomplish on that screen, and remove elements that do not directly contribute to it. Present parallel features or benefits as an unnumbered list, and use step numbers only for procedures with a real order.
 
 ### 1-4. Follow established patterns from real, well-designed apps
 
@@ -49,9 +49,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 1-7. Align container width across screens and shared edges within a screen
 
-**Avoid:** Switching between related pages or tabs at the same viewport and seeing the container max width or horizontal insets change, or fixing the width in pixels so it breaks at other viewports. Misaligning shared edges of related headings, labels, inputs, columns, or actions within a screen.
+**Avoid:** Switching between related pages or tabs at the same viewport and seeing the container max width or horizontal insets change, or fixing the width in pixels so it breaks at other viewports. Varying heading positions, row spacing, button styling or placement, or time formats between equivalent views. Misaligning shared edges of related headings, labels, inputs, columns, or actions within a screen.
 
-**Do instead:** Use a responsive container with the same maximum width and side insets across related pages and tabs at the same viewport. Within a screen, align shared edges of related headings, labels, inputs, columns, and actions to shared guides. Check the rendered result both across pages and within each screen.
+**Do instead:** Use a responsive container with the same maximum width and side insets across related pages and tabs at the same viewport. Keep heading positions, row spacing, and time formats consistent. Match the position, size, and shape of corresponding buttons. Within a screen, align shared edges of related headings, labels, inputs, columns, and actions to shared guides. Check the rendered result across related screens at the same width and within each screen.
 
 ## 2. Copywriting and visual signals
 
@@ -63,9 +63,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-2. Write plain, functional copy
 
-**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!"), empty AI-sounding marketing filler such as "seamlessly", "unlock", or "supercharge", action labels such as "Submit", "OK", or "Confirm" that leave the outcome unclear in context, and decorative ¶ or § symbols, unnecessary symbols, or affected punctuation in headings.
+**Avoid:** Marketing-style, poetic, or emotional UI copy (for example, "Your files, finally free", "Let's go!", "Room to breathe", "Sleep well tonight", "Goodbye, clutter!"), empty AI-sounding marketing filler such as "seamlessly", "unlock", or "supercharge", action labels such as "Submit", "OK", or "Confirm" that leave the outcome unclear in context, internal terms, codes, or ambiguous time displays that users cannot act on, and decorative ¶ or § symbols, unnecessary symbols, or affected punctuation in headings.
 
-**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files"). Rewrite empty AI-sounding filler into a specific action or outcome while keeping the useful context (for example, rewrite "Seamlessly manage your files" as "Upload and organize files"). Keep words such as "Unlock" when they name the action, as in "Unlock account". For action buttons, make the action explicit and name the object when needed so the result is clear from the label (for example, "Send invitation", "Create term", "Archive class"). A label such as "Save" is clear when context already establishes the action and object. Keep symbols and notation that are natural to the language or carry meaning.
+**Do instead:** Use plain labels that state the function directly (for example, "Files", "Upload files", "Storage", "Backups", "Deleted files"). Rewrite empty AI-sounding filler into a specific action or outcome while keeping the useful context (for example, rewrite "Seamlessly manage your files" as "Upload and organize files"). Replace internal terms, codes, and ambiguous time displays with the user's words for states, actions, and units (for example, "5 min left" and "Return to dock" on a robot vacuum). Keep words such as "Unlock" when they name the action, as in "Unlock account". For action buttons, make the action explicit and name the object when needed so the result is clear from the label (for example, "Send invitation", "Create term", "Archive class"). A label such as "Save" is clear when context already establishes the action and object. Keep symbols and notation that are natural to the language or carry meaning.
 
 ### 2-3. Use badges only for exceptions
 
@@ -75,9 +75,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-4. Do not use emoji or sparkle icons in UI controls
 
-**Avoid:** Using emoji or sparkle icons as functional icons or action labels, including vector sparkle icons beside AI actions, or overusing ✨ as decoration.
+**Avoid:** Using emoji or sparkle icons as functional icons or action labels, including vector sparkle icons beside AI actions, overusing ✨ as decoration, or adding decorative trailing arrows to ordinary action buttons.
 
-**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone. For actions, use clear verbs such as Summarize or Shorten instead of sparkle icons.
+**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone. For actions, use clear verbs such as Summarize or Shorten instead of sparkle icons. Keep meaningful directional cues such as ↗ on external links and the 3-2 row chevron, and omit decorative trailing arrows from ordinary action buttons.
 
 ### 2-5. Do not add unsupported numbers or fake social proof
 
@@ -118,15 +118,16 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 **Do instead:** Always verify and implement the following states:
 - Loading: a structure-matching skeleton or a restrained indicator, using only one kind for a single load
 - Empty: guidance that shows what to do next when there are zero items
-- Error: the cause and a recovery action (such as retry)
+- Error: explain what failed and any known cause next to the affected item. Offer an action that addresses the problem, such as "Change card" for an expired card. Offer "Retry" only when another attempt can succeed.
+- Feedback: where a change is immediately visible, such as a toggle, let the new state serve as success feedback and omit a duplicate success toast. Keep notifications for unseen results, undo, and failures.
 - Disabled / Focus / Hover: states that make availability and current position clear
 - Long text and large data volumes: wrapping and truncation that hold up with long titles or extreme numbers. On long lists, actually scroll to the last row and check that the scrollbar leaves content and actions uncovered. Keep the scrollbar visible, discoverable, and operable at a usable width without letting it overpower the content.
 
 ### 3-5. Limit motion to conveying state changes
 
-**Avoid:** Uniform fade-up on every element, `transition: all`, animating width, height, or spacing, and delayed animation on operations that demand immediacy such as search, filtering, or keyboard interaction.
+**Avoid:** Uniform fade-up on every element, sequentially fading in headings or rows after load or on scroll, `transition: all`, animating width, height, or spacing, and delayed animation on operations that demand immediacy such as search, filtering, or keyboard interaction.
 
-**Do instead:** Animate only where it conveys "what happened", mainly with `transform` and `opacity` over roughly 120–250 ms, and support `prefers-reduced-motion`.
+**Do instead:** Make headings and rows immediately readable as content loads or scrolls into view. Animate only where it conveys "what happened", mainly with `transform` and `opacity` over roughly 120–250 ms, and support `prefers-reduced-motion`.
 
 ## 4. Visuals, typography, color, and accessibility
 
@@ -161,9 +162,9 @@ Define these roles once in the product's token system. Use the same roles across
 
 ### 4-2. Avoid default flashy palettes and assign colors by role
 
-**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), pale gray text on colored backgrounds, and meaningless color distinctions on equivalent rows, icons, or labels.
+**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), decorative grid backgrounds, pale gray text on colored backgrounds, and meaningless color distinctions on equivalent rows, icons, or labels.
 
-**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. For status distinctions, keep equivalent rows, icons, and labels neutral and use color for a meaningful exception, such as an item due today, paired with a non-color cue such as text or an icon. Preserve required focus indicators and stay compatible with higher-precedence design systems.
+**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. Use plain surfaces without decorative grid backgrounds, and keep a grid only where it serves a function such as alignment. For status distinctions, keep equivalent rows, icons, and labels neutral and use color for a meaningful exception, such as an item due today, paired with a non-color cue such as text or an icon. Preserve required focus indicators and stay compatible with higher-precedence design systems.
 
 ### 4-3. Establish typographic hierarchy and readable numbers
 
@@ -174,13 +175,13 @@ Define these roles once in the product's token system. Use the same roles across
 - Give clear differences in size and weight to headings, body text, labels, and captions.
 - Keep body line height around `1.5` and line length in a readable range (about 65–75 characters for Western text; at most 40 for full-width text such as Japanese, the CJK limit in WCAG 1.4.8).
 - Use one locale-appropriate format for comparable dates, numbers, and monetary values on a screen, including separators, precision, unit and currency placement, and abbreviation. For example, use `Sep 8, 2025` and `$1,250.00` consistently in English, or `2025/09/08` and `¥1,250` in Japanese.
-- Apply `font-variant-numeric: tabular-nums` to amounts, counts, dates, and numbers in tables so digits align.
+- Apply `font-variant-numeric: tabular-nums` to amounts, counts, dates, and numbers in tables so digits align. Right-align all comparable values in each numeric column, including the total. Use consistent precision so decimal points line up.
 
 ### 4-4. Restrain shadows, blur, and corner radius
 
-**Avoid:** Applying the same corner radius, same shadow, and same frosted-glass effect (Glassmorphism) to every panel on the page.
+**Avoid:** Applying the same corner radius, same shadow, and same frosted-glass effect (Glassmorphism) to every panel on the page, or giving every nested element the same radius instead of concentric corners.
 
-**Do instead:** Limit shadows to elements that genuinely float, such as modals and dropdowns, and use blur only where content behind scrolls underneath.
+**Do instead:** Limit shadows to elements that genuinely float, such as modals and dropdowns, and use blur only where content behind scrolls underneath. Where an image or control follows a rounded frame, give the inner and outer corners a common center. For an even inset, use `max(0, outer radius − inset)` as a guide for the inner radius.
 
 ### 4-5. Meet accessibility minimums mechanically
 

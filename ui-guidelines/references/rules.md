@@ -27,19 +27,19 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 **Avoid:** Leaving unrequested decorative elements or excess helper UI in place (for example, greetings such as "Welcome back, Sam...", unnecessary groups of KPI summary cards, unused filter tabs, or redundant meta information on each row such as "Booked 3 days ago on the website"), or numbering parallel features or benefits as if they were steps.
 
-**Do instead:** Define in one sentence the task the user wants to accomplish on that screen, and remove elements that do not directly contribute to it. Present parallel features or benefits as an unnumbered list, and use step numbers only for procedures with a real order.
+**Do instead:** Define in one sentence the task the user wants to accomplish on that screen, and remove elements that do not directly contribute to it. Present parallel features or benefits as an unnumbered list, and use step numbers only for procedures with a real order. Lead with the task or actual count, such as "Today's repairs (5)", instead of a greeting.
 
 ### 1-4. Follow established patterns from real, well-designed apps
 
-**Avoid:** Arranging information by improvisation or visual preference (for example, isolating the checkout total "Total $64.00" at the very top, far from the payment button), or using different controls for operations with the same meaning and behavior.
+**Avoid:** Arranging information by improvisation or visual preference (for example, isolating the checkout total "Total $64.00" at the very top, far from the payment button), using different controls for operations with the same meaning and behavior, or hiding per-item actions in a distant "Quick actions" panel instead of placing them with the item.
 
-**Do instead:** Match the mental models and visual flow of established real apps (for example, place the total directly above the "Place order" button so confirmation flows naturally into execution). Reuse the same existing component for controls with the same meaning and behavior (for example, use the same switch for notification settings that apply immediately instead of mixing switches, checkboxes, and choices), without forcing controls that behave differently into one pattern.
+**Do instead:** Match the mental models and visual flow of established real apps (for example, place the total directly above the "Place order" button so confirmation flows naturally into execution). Place per-item actions next to the value or row they change, such as a Change action next to the payment method. Keep actions that truly apply to many items together in a bulk action area. Reuse the same existing component for controls with the same meaning and behavior (for example, use the same switch for notification settings that apply immediately instead of mixing switches, checkboxes, and choices), without forcing controls that behave differently into one pattern.
 
 ### 1-5. Avoid nested cards and turning everything into cards
 
 **Avoid:** Nesting a bordered card inside another bordered card. Laying out every information block as equal three-column cards with icons. Adding redundant outlines around individual sections, rows, and values even outside nested cards.
 
-**Do instead:** Start with whitespace, alignment, and type. Add 1px divider lines only when needed. Do not use cards for information that fits a list, table, or a single concrete example. Keep needed outlines on controls and visible focus rings.
+**Do instead:** Start with whitespace, alignment, and type. Keep each label closest to its field. Leave more space between fields and the most space between groups. Add 1px divider lines only when needed. Do not use cards for information that fits a list, table, or a single concrete example. Keep needed outlines on controls and visible focus rings.
 
 ### 1-6. Keep one primary action per active task or view
 
@@ -49,9 +49,15 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 1-7. Align container width across screens and shared edges within a screen
 
-**Avoid:** Switching between related pages or tabs at the same viewport and seeing the container max width or horizontal insets change, or fixing the width in pixels so it breaks at other viewports. Varying heading positions, row spacing, button styling or placement, or time formats between equivalent views. Misaligning shared edges of related headings, labels, inputs, columns, or actions within a screen.
+**Avoid:** Switching between related pages or tabs at the same viewport and seeing the container max width or horizontal insets change, or fixing the width in pixels so it breaks at other viewports. Varying heading positions, row spacing, button styling or placement, or time formats between equivalent views. Misaligning shared edges of related headings, labels, inputs, columns, or actions within a screen. Joining listing attributes such as floor plan, area, floor, and rent with decorative vertical bars or middle dots.
 
-**Do instead:** Use a responsive container with the same maximum width and side insets across related pages and tabs at the same viewport. Keep heading positions, row spacing, and time formats consistent. Match the position, size, and shape of corresponding buttons. Within a screen, align shared edges of related headings, labels, inputs, columns, and actions to shared guides. Check the rendered result across related screens at the same width and within each screen.
+**Do instead:** Use a responsive container with the same maximum width and side insets across related pages and tabs at the same viewport. Keep heading positions, row spacing, and time formats consistent. Match the position, size, and shape of corresponding buttons. Within a screen, align shared edges of related headings, labels, inputs, columns, and actions to shared guides. Separate listing attributes such as floor plan, area, floor, and rent with spacing or column alignment, and keep meaningful symbols and units. Check the rendered result across related screens at the same width and within each screen.
+
+### 1-8. Give the main subject one clear focal point
+
+**Avoid:** Giving no clear starting point to a single-subject screen, or forcing large decorative images into lists.
+
+**Do instead:** On a single-subject screen such as an event or a product detail, guide the eye to one element tied directly to the content, such as a relevant photo or heading. For a stargazing event, use a photo of the Moon and keep the date, time, and booking action easy to find. Decide this focus separately from the number of primary actions (1-6), and do not force large decorative images in lists.
 
 ## 2. Copywriting and visual signals
 
@@ -75,9 +81,9 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 ### 2-4. Do not use emoji or sparkle icons in UI controls
 
-**Avoid:** Using emoji or sparkle icons as functional icons or action labels, including vector sparkle icons beside AI actions, overusing ✨ as decoration, or adding decorative trailing arrows to ordinary action buttons.
+**Avoid:** Using emoji or sparkle icons as functional icons or action labels, including vector sparkle icons beside AI actions, overusing ✨ as decoration, or adding decorative trailing arrows to ordinary action buttons. Showing a logo alone when users cannot tell the partner or the action.
 
-**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone. For actions, use clear verbs such as Summarize or Shorten instead of sparkle icons. Keep meaningful directional cues such as ↗ on external links and the 3-2 row chevron, and omit decorative trailing arrows from ordinary action buttons.
+**Do instead:** Use one consistent icon set, or omit icons and express the meaning with clear text alone. For actions, use clear verbs such as Summarize or Shorten instead of sparkle icons. Keep meaningful directional cues such as ↗ on external links and the 3-2 row chevron, and omit decorative trailing arrows from ordinary action buttons. When the common action is obvious and the intended users recognize the partner by its logo, the logo itself can serve as the selectable button, with no visible service name or repeated action button. When the logo alone does not make the partner or action clear, keep visible text. Always keep an accessible name that states the action and target, such as "Connect Calendar", and keep keyboard operation.
 
 ### 2-5. Do not add unsupported numbers or fake social proof
 
@@ -122,6 +128,7 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 - Feedback: where a change is immediately visible, such as a toggle, let the new state serve as success feedback and omit a duplicate success toast. Keep notifications for unseen results, undo, and failures.
 - Disabled / Focus / Hover: states that make availability and current position clear
 - Long text and large data volumes: wrapping and truncation that hold up with long titles or extreme numbers. On long lists, actually scroll to the last row and check that the scrollbar leaves content and actions uncovered. Keep the scrollbar visible, discoverable, and operable at a usable width without letting it overpower the content.
+- Narrow screens: when horizontal choices are long, keep labels and descriptions readable, all choices available, and text sizes and touch targets preserved. A compact menu or vertical stack is one way to relieve a squeezed layout.
 
 ### 3-5. Limit motion to conveying state changes
 
@@ -129,15 +136,21 @@ Rules for designing, implementing, and reviewing product UI so each screen fits 
 
 **Do instead:** Make headings and rows immediately readable as content loads or scrolls into view. Animate only where it conveys "what happened", mainly with `transform` and `opacity` over roughly 120–250 ms, and support `prefers-reduced-motion`.
 
+### 3-6. Restore list filters from the URL
+
+**Avoid:** Keeping applied filters only in page state on shareable web lists, so reloading, opening a link, or using back and forward loses the selected controls or results. Putting confidential information in the URL.
+
+**Do instead:** On shareable web lists, put only publicly shareable applied conditions in the URL. For example, `?dogs=yes&max=10km` applies the dog-friendly filter and a 10km maximum distance. On reload, when opening a link, and with back or forward navigation, match the selected controls and results to the URL. When a filter is cleared, remove its condition from the URL. Keep confidential information out of the URL.
+
 ## 4. Visuals, typography, color, and accessibility
 
 ### 4-1. Provide concrete tokens and prohibitions up front instead of vague adjectives
 
 **Rule**
 
-Lock the font stack, type sizes and weights, spacing scale, corner radii, and elevation limits before building. Specify 4–6 core colors per mode in HEX by role, with separate control and status tokens. Pass the values and the list of excluded decorations to anyone implementing the design.
+Lock the font stack, icon stroke weights and shapes, type sizes and weights, spacing scale, corner radii, and elevation limits before building. Specify 4–6 core colors per mode in HEX by role, with separate control and status tokens. Pass the values and the list of excluded decorations to anyone implementing the design.
 
-In design step 3, match the product's character by keeping existing tokens and deriving only missing values from its established brand. When neither the user nor the project specifies a visual identity, use the shared Mint defaults below. An explicit request for Mint takes precedence within the requested scope.
+In design step 3, match the product's character by keeping existing tokens and deriving only missing values from its established brand. Match the typeface with icon stroke weights and shapes that fit the product. Respect any existing design system, and use the shared Mint defaults below when neither the user nor the project specifies a visual identity. An explicit request for Mint takes precedence within the requested scope.
 
 #### Shared product defaults — Mint
 
@@ -162,9 +175,9 @@ Define these roles once in the product's token system. Use the same roles across
 
 ### 4-2. Avoid default flashy palettes and assign colors by role
 
-**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), decorative grid backgrounds, pale gray text on colored backgrounds, and meaningless color distinctions on equivalent rows, icons, or labels.
+**Avoid:** Decorative gradients and glows on surfaces such as pricing panels or primary buttons, regardless of color combination (including purple-to-blue gradients and neon glow on dark backgrounds), decorative grid backgrounds, pale gray text on colored backgrounds, meaningless color distinctions on equivalent rows, icons, or labels, and applying a beige background with terracotta buttons to every product by default.
 
-**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. Use plain surfaces without decorative grid backgrounds, and keep a grid only where it serves a function such as alignment. For status distinctions, keep equivalent rows, icons, and labels neutral and use color for a meaningful exception, such as an item due today, paired with a non-color cue such as text or an icon. Preserve required focus indicators and stay compatible with higher-precedence design systems.
+**Do instead:** Assign a clear role to every color, such as base, surface, body text, secondary text, primary action, and warning/error, and express hierarchy with solid role colors and differences in lightness. Choose colors that fit the product's brand and purpose. Use beige backgrounds and terracotta buttons when they suit the product. Use plain surfaces without decorative grid backgrounds, and keep a grid only where it serves a function such as alignment. For status distinctions, keep equivalent rows, icons, and labels neutral and use color for a meaningful exception, such as an item due today, paired with a non-color cue such as text or an icon. Preserve required focus indicators and stay compatible with higher-precedence design systems.
 
 ### 4-3. Establish typographic hierarchy and readable numbers
 

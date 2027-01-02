@@ -21,7 +21,6 @@ English is the base language for every document and template in this repository,
 | `fresh-doc-audit` | Audits evergreen documentation and instructions as a first-time reader in an isolated context with no conversation history |
 | `decision-check` | Runs typed Gemini Decision 2 checks with shared rate limits and a local record of answers |
 | `test-selection` | Selects the tests a change can affect, one Decision question per test, with guards against missed tests and a fallback to the project's own mapping |
-| `model-routing` | Assigns work to an agent, model, effort, and account from a declarative table, with subscription-limit fallback rules |
 | `review-policy` | Determines whether independent pre-integration review is needed, its depth, round cap, request brief, and how findings are evaluated |
 | `ui-guidelines` | Gives rules and a checklist for designing, implementing, and reviewing product UI without generic AI-template defaults: layout, copy, states, motion, visuals, and accessibility |
 
@@ -47,7 +46,7 @@ A requirement change returns to planning or design. A failed check returns to th
 
 [agent-workspace](agent-workspace/SKILL.md) sets the working rules for delegation briefs, structured handoff records, handling unexpected findings, the required tests and project test mapping as the verification floor, parallel sessions, and cleanup. It works standalone without `.agents/workspace.yml`, pull requests, nightly CI, simulators, or `product-delivery`; concurrent workers return structured deltas with the same record `id` and base version for the coordinator to reconcile. `test-selection` is an optional addition for narrowing a slow suite and never removes the floor.
 
-[review-policy](review-policy/SKILL.md) is the source of truth for whether independent review is needed, its depth, approval, and round cap, including its limited exemption. `fresh-doc-audit` can serve as the documentation review when needed. `model-routing` chooses delegate targets only, not whether or what to delegate. Reuse `fddd` for domain modeling and formal verification and `ui-guidelines` for product UI when they apply.
+[review-policy](review-policy/SKILL.md) is the source of truth for whether independent review is needed, its depth, approval, and round cap, including its limited exemption. `fresh-doc-audit` can serve as the documentation review when needed. Reuse `fddd` for domain modeling and formal verification and `ui-guidelines` for product UI when they apply.
 
 Skills refer to sibling directories by relative paths (for example, `../fddd-type-model/references/...` or `../review-policy/SKILL.md`). Keep all skills in the same parent directory when placing them elsewhere.
 

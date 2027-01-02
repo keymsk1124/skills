@@ -21,7 +21,6 @@
 | `fresh-doc-audit` | 恒久文書・指示書を、会話履歴を持たない独立コンテキストで初見の読者として監査する |
 | `decision-check` | Gemini Decision 2 に共通の入力と問いを送り、送信枠の管理と判定の記録を行う |
 | `test-selection` | 変更が影響しうるテストを、テストごとに Decision へ問いて選ぶ。選び漏らしを防ぐ規則と、プロジェクトの対応表へのフォールバックを持つ |
-| `model-routing` | タスクをエージェント・モデル・Effort・アカウントへ割り当て、サブスク上限時のフォールバックを決める |
 | `review-policy` | 統合前の独立レビューの要否・深度・回数上限・依頼ブリーフと、指摘の評価を決める |
 | `ui-guidelines` | 汎用テンプレート風に寄らないプロダクト UI の設計・実装・レビューのルールとチェックリスト（レイアウト・文言・状態・動き・見た目・アクセシビリティ） |
 
@@ -47,7 +46,7 @@ flowchart LR
 
 [agent-workspace](agent-workspace/SKILL.ja.md) は、委任の指示書、構造化した引き継ぎ記録、想定外の発見の扱い、検証の下限となる必須テストとプロジェクトのテスト対応表、並行セッション、片付けの作業ルールを定める。`.agents/workspace.yml`、プルリクエスト、夜間 CI、シミュレータ、`product-delivery` がなくても単体で使え、並行して進む担当は同じ記録の `id` と基準版を添えた構造化差分を返して集約担当が統合する。`test-selection` は遅いテスト群を絞る任意の追加で、下限を狭めない。
 
-[review-policy](review-policy/SKILL.ja.md) は、独立レビューの要否、深度、承認、回数上限、限定された対象外の正本である。文書レビューには必要に応じて `fresh-doc-audit` を使える。`model-routing` は委任先だけを決め、委任するかや何を委任するかは決めない。ドメインモデリングと形式検証には `fddd`、プロダクト UI には `ui-guidelines` を必要に応じて使う。
+[review-policy](review-policy/SKILL.ja.md) は、独立レビューの要否、深度、承認、回数上限、限定された対象外の正本である。文書レビューには必要に応じて `fresh-doc-audit` を使える。ドメインモデリングと形式検証には `fddd`、プロダクト UI には `ui-guidelines` を必要に応じて使う。
 
 スキル同士は兄弟ディレクトリの相対パス（例: `../fddd-type-model/references/...` や `../review-policy/SKILL.ja.md`）で参照する。スキルを別の場所へ置くときは、全スキルを同じディレクトリに並べる。
 

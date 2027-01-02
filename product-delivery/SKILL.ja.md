@@ -37,7 +37,6 @@
 
 - [agent-workspace](../agent-workspace/SKILL.ja.md): 作業場所・構造化した指示書と引き継ぎ・片付け。単体でも使える。必須テストと対応表による検証の下限は [test-scope.ja.md](../agent-workspace/references/test-scope.ja.md) に従う。想定外の発見は [brief-common.ja.md](../agent-workspace/references/brief-common.ja.md#見つけた問題の扱い) に従う。
 - [review-policy](../review-policy/SKILL.ja.md): 独立レビューの要否・深度・承認・回数上限と、限定された対象外の正本。文書レビューには [fresh-doc-audit](../fresh-doc-audit/SKILL.ja.md) を使える。深度 H の人間の承認は公開の許可と別に扱う。
-- [model-routing](../model-routing/SKILL.ja.md): 委任先だけを決める。
 - [fddd](../fddd/SKILL.ja.md)、[ui-guidelines](../ui-guidelines/SKILL.ja.md): ドメイン・形式検証やプロダクト UI の作業に該当するとき。
 
 利用者かプロジェクトのルールが明示的に許可した範囲で、許可された公開や共有環境の変更などを行う。企画・レビュー・検査の合格で権限は増えない。同じ範囲で既に得た確認を繰り返さない。`assets/AGENTS.example.ja.md` はプロジェクトの `AGENTS.md` に取り入れるための見本で、自動適用されない。

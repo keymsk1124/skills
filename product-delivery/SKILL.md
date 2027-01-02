@@ -39,7 +39,6 @@ User instructions, then project rules (`AGENTS.md`), then this skill; record con
 
 - [agent-workspace](../agent-workspace/SKILL.md): workspace, structured briefs and handoffs, and cleanup; it also works standalone. Decide required and mapped tests per [test-scope.md](../agent-workspace/references/test-scope.md). Handle unexpected findings per [brief-common.md](../agent-workspace/references/brief-common.md#handling-findings).
 - [review-policy](../review-policy/SKILL.md): whether independent review is needed, depth, approval, and rounds, including its limited exemption. [fresh-doc-audit](../fresh-doc-audit/SKILL.md) can supply the documentation review. Human approval at depth H is separate from release permission.
-- [model-routing](../model-routing/SKILL.md): chooses the delegate target only.
 - [fddd](../fddd/SKILL.md), [ui-guidelines](../ui-guidelines/SKILL.md): domain/formal work or product UI when applicable.
 
 Act within the scope explicitly permitted by the user or project rules, including permitted release and shared-environment changes. A plan, review, or passing check never adds authority. Do not ask again for confirmation already granted for that scope. `assets/AGENTS.example.md` is a sample for project `AGENTS.md`, not auto-applied.
